@@ -19,9 +19,22 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ## [0.19.0] - 2026-12-02
 
+C# union types work as events and as handler types on .NET 11. A minor with one break, which only
+reaches `net11.0` applications built with trim or Native AOT analysis. No migrations.
+
+### Breaking changes
+
+- On `net11.0`, the type parameters that can name a union now keep their public constructors under trimming, because a union's cases are read from them (#308)
+  - A generic method of your own that forwards its type parameter to `IEvolve`, projection `On`, `ReactTo`, `React(...).On`, message `Map`, `DcbQuery.WithType` or `ThenEmits` gets warning IL2091. Add `[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]` to that type parameter.
+  - Your own `IMessageMappingRegistry` has to put the same attribute on the type parameter of `Map<TEvent>`.
+
 ### Added
 
-- Support C# union types as events and handler types on .NET 11 (#308)
+- Union types on `net11.0`. Declare the union with `: IEvent` and make every case an `[EventType]` event. A union value is accepted by `Decision.Succeed`, `Evolve`, `Spec`, `ProjectionSpec`, `EventSerializer` and `TestEvents`, and only the case it holds is stored. A union as the handler type covers all of its cases in `IEvolve`, projection `On`, reactors, message mappings, `DcbQuery.WithType` and `ThenEmits`. A union is never an event type of its own. See [docs/events.md](docs/events.md#union-types-net-11) (#308)
+
+### Changed
+
+- `ReactTo`, `React(...).On` and the message `Map` overloads no longer require the event type to be a class, on both targets
 
 ---
 
