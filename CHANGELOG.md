@@ -17,6 +17,14 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.19.0] - 2026-12-02
+
+### Added
+
+- Support C# union types as events and handler types on .NET 11 (#308)
+
+---
+
 ## [0.18.0] - 2026-11-24
 
 A minor because `EventStoreBackendSpecification` gained four tests: a backend that inherits it now
@@ -1242,7 +1250,8 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/codest-be/alberto/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/codest-be/alberto/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/codest-be/alberto/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/codest-be/alberto/compare/v0.16.0...v0.16.1
