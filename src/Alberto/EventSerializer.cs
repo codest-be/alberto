@@ -204,6 +204,7 @@ public sealed class EventSerializer
     public string Serialize(IEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        @event = EventUnion.Unwrap(@event);
         return JsonSerializer.Serialize(@event, ResolveTypeInfo(@event.GetType()));
     }
 
@@ -218,7 +219,10 @@ public sealed class EventSerializer
     /// <see cref="EventTypeAttribute"/>.
     /// </summary>
     internal EventType GetEventType(IEvent @event)
-        => _registry.TryGetByType(@event.GetType(), out var d) ? d.EventType : EventType.FromType(@event.GetType());
+    {
+        @event = EventUnion.Unwrap(@event);
+        return _registry.TryGetByType(@event.GetType(), out var d) ? d.EventType : EventType.FromType(@event.GetType());
+    }
 
     private JsonTypeInfo ResolveTypeInfo(Type type)
     {
@@ -246,6 +250,8 @@ public sealed class EventSerializer
         Func<string, string, string>? valueTransform = null)
     {
         ArgumentNullException.ThrowIfNull(@event);
+
+        @event = EventUnion.Unwrap(@event);
 
         // A registered type reads its tags and version from the registry. An unregistered one —
         // appended through a serializer whose scan did not include its assembly — falls back to

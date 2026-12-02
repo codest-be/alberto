@@ -28,10 +28,10 @@ public static class MessageMappingRegistryExtensions
     /// </summary>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
-    public static void Map<TEvent, TMessage>(
+    public static void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, TMessage>(
         this IMessageMappingRegistry registry,
         Func<TEvent, TMessage> mapper)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where TMessage : class
     {
         ArgumentNullException.ThrowIfNull(mapper);
@@ -43,11 +43,11 @@ public static class MessageMappingRegistryExtensions
     /// using the <see cref="MessageAttribute"/> on <typeparamref name="TMessage"/> for type and version,
     /// and serializes the message with <paramref name="messageTypeInfo"/>.
     /// </summary>
-    public static void Map<TEvent, TMessage>(
+    public static void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, TMessage>(
         this IMessageMappingRegistry registry,
         Func<TEvent, TMessage> mapper,
         JsonTypeInfo<TMessage> messageTypeInfo)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where TMessage : class
     {
         ArgumentNullException.ThrowIfNull(mapper);
@@ -62,10 +62,10 @@ public static class MessageMappingRegistryExtensions
     /// </summary>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
-    public static void Map<TEvent, TDep, TMessage>(
+    public static void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, TDep, TMessage>(
         this IMessageMappingRegistry registry,
         Func<TDep, TEvent, TMessage> mapper)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where TDep : notnull
         where TMessage : class
     {
@@ -82,11 +82,11 @@ public static class MessageMappingRegistryExtensions
     /// and serializes the message with <paramref name="messageTypeInfo"/>.
     /// <typeparamref name="TDep"/> is resolved from an event-specific dependency scope at map time.
     /// </summary>
-    public static void Map<TEvent, TDep, TMessage>(
+    public static void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, TDep, TMessage>(
         this IMessageMappingRegistry registry,
         Func<TDep, TEvent, TMessage> mapper,
         JsonTypeInfo<TMessage> messageTypeInfo)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where TDep : notnull
         where TMessage : class
     {
@@ -98,11 +98,11 @@ public static class MessageMappingRegistryExtensions
             m => JsonSerializer.Serialize(m, messageTypeInfo));
     }
 
-    private static void MapCore<TEvent, TMessage>(
+    private static void MapCore<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, TMessage>(
         IMessageMappingRegistry registry,
         Func<IServiceProvider, TEvent, TMessage> mapper,
         Func<TMessage, string> serialize)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where TMessage : class
     {
         ArgumentNullException.ThrowIfNull(registry);

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 namespace Alberto.Messaging;
 
 /// <summary>
@@ -30,8 +31,11 @@ public sealed class MessageMappingRegistry : IMessageMappingRegistry
     }
 
     /// <inheritdoc/>
-    public void Map<TEvent>(EventToMessageMapper mapper) where TEvent : IEvent
-        => Map(EventTypeAttribute.GetEventTypeId(typeof(TEvent)), mapper);
+    public void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(EventToMessageMapper mapper) where TEvent : IEvent
+    {
+        foreach (var eventTypeId in EventUnion.TypeIds(typeof(TEvent)))
+            Map(eventTypeId, mapper);
+    }
 
     /// <inheritdoc/>
     public ValueTask<ExternalMessage?> TryMapAsync(

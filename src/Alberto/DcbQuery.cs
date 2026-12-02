@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Immutable;
 
 namespace Alberto;
@@ -342,8 +343,8 @@ public sealed class DcbQuery
     /// <summary>
     /// Returns a new query with an additional event type from a CLR type.
     /// </summary>
-    public DcbQuery WithType<TEvent>() where TEvent : IEvent
-        => WithTypes(EventType.FromType<TEvent>());
+    public DcbQuery WithType<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>() where TEvent : IEvent
+        => WithTypes(EventUnion.CaseTypes(typeof(TEvent)).Select(EventType.FromType).ToArray());
 
     /// <summary>
     /// Returns a new query with additional tag matches.

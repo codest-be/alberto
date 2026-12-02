@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Alberto.Testing;
@@ -27,11 +28,16 @@ public static class TestEvents
     {
         ArgumentNullException.ThrowIfNull(payload);
 
+        // A union is stored as the case it holds.
+        var isUnion = EventUnion.IsUnion(payload.GetType());
+        IEvent @event = EventUnion.Unwrap(payload);
+        var type = isUnion ? @event.GetType() : typeof(TEvent);
+
         return new EventToPersist
         {
             Id = Guid.CreateVersion7(),
-            EventType = new EventType(EventTypeAttribute.GetEventTypeId(typeof(TEvent))),
-            EventData = JsonSerializer.Serialize(payload),
+            EventType = new EventType(EventTypeAttribute.GetEventTypeId(type)),
+            EventData = isUnion ? JsonSerializer.Serialize(@event, type) : JsonSerializer.Serialize(payload),
             Tags = tags?.ToArray() ?? [],
             Metadata = metadata ?? new Dictionary<string, string>()
         };

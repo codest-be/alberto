@@ -53,6 +53,9 @@ that maps between them and the log. Reading an event whose type is not in that a
 so keep a module's events together; if you genuinely need several, build the serializer yourself
 with `EventSerializer.FromAssemblies(…)` and register the `AlbertoStore` by hand.
 
+On .NET 11, a closed set of events can also be declared as a C# union, to be handled in one
+`switch`. See [union types](events.md#union-types-net-11).
+
 ### Two traps, both silent
 
 **Guid formatting.** Tag values are extracted with `ToString("D")`: hyphenated. A query built with

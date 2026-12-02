@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 namespace Alberto.Messaging;
 
 /// <summary>
@@ -17,7 +18,7 @@ public interface IMessageMappingRegistry
     void Map(string eventType, EventToMessageMapper mapper);
 
     /// <summary>Registers a mapper using the event type derived from <typeparamref name="TEvent"/>'s <see cref="EventTypeAttribute"/>.</summary>
-    void Map<TEvent>(EventToMessageMapper mapper) where TEvent : IEvent;
+    void Map<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(EventToMessageMapper mapper) where TEvent : IEvent;
 
     /// <summary>Attempts to map an event envelope to an external message. Returns <c>null</c> if no mapping is registered.</summary>
     ValueTask<ExternalMessage?> TryMapAsync(IEventEnvelope envelope, IServiceProvider serviceProvider, CancellationToken cancellationToken);

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Alberto.Subscriptions;
 
 namespace Alberto;
@@ -21,8 +22,8 @@ public sealed class ReactorBuilder<THandler>
     /// <typeparam name="TEvent">The event type to handle. Each type can be registered once per reactor.</typeparam>
     /// <param name="handler">Receives the handler instance, the event and a cancellation token.</param>
     /// <exception cref="InvalidOperationException"><typeparamref name="TEvent"/> is already registered on this reactor.</exception>
-    public ReactorBuilder<THandler> On<TEvent>(Func<THandler, TEvent, CancellationToken, Task> handler)
-        where TEvent : class, IEvent
+    public ReactorBuilder<THandler> On<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(Func<THandler, TEvent, CancellationToken, Task> handler)
+        where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
         return On<TEvent>((h, e, _, ct) => handler(h, e, ct));
@@ -35,17 +36,19 @@ public sealed class ReactorBuilder<THandler>
     /// <typeparam name="TEvent">The event type to handle. Each type can be registered once per reactor.</typeparam>
     /// <param name="handler">Receives the handler instance, the event, its context and a cancellation token.</param>
     /// <exception cref="InvalidOperationException"><typeparamref name="TEvent"/> is already registered on this reactor.</exception>
-    public ReactorBuilder<THandler> On<TEvent>(Func<THandler, TEvent, ReactorContext, CancellationToken, Task> handler)
-        where TEvent : class, IEvent
+    public ReactorBuilder<THandler> On<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(Func<THandler, TEvent, ReactorContext, CancellationToken, Task> handler)
+        where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
 
-        var typeId = EventTypeAttribute.GetEventTypeId(typeof(TEvent));
-        if (!Handlers.TryAdd(typeId, (h, envelope, serializer, context, ct) =>
-                handler(h, EventEnvelopeExtensions.DeserializeEvent<TEvent>(envelope, serializer), context, ct)))
+        foreach (var typeId in EventUnion.TypeIds(typeof(TEvent)))
         {
-            throw new InvalidOperationException(
-                $"Event type '{typeof(TEvent).Name}' is already handled by this reactor. Register each event type once.");
+            if (!Handlers.TryAdd(typeId, (h, envelope, serializer, context, ct) =>
+                    handler(h, EventEnvelopeExtensions.DeserializeEvent<TEvent>(envelope, serializer), context, ct)))
+            {
+                throw new InvalidOperationException(
+                    $"Event type '{typeof(TEvent).Name}' is already handled by this reactor. Register each event type once.");
+            }
         }
 
         return this;

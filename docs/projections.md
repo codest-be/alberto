@@ -60,6 +60,19 @@ ProjectionResults.Unchanged<OrdersOverview>()  // no write at all
 
 `Unchanged` is worth reaching for: it skips the write, not just the value change.
 
+On .NET 11, `On<TUnion>` registers one handler for every case of a
+[union of events](events.md#union-types-net-11):
+
+```csharp
+.On<OrderEvent>(
+    id:    _ => "overview",
+    apply: (state, e, _) => e switch
+    {
+        OrderPlaced placed => state with { TotalValue = state.TotalValue + placed.Amount },
+        OrderCancelled     => state with { TotalOrders = state.TotalOrders - 1 },
+    })
+```
+
 ### Keep `apply` pure
 
 It must be a function of its arguments alone. No clock, no `Guid.NewGuid()`, no HTTP calls, no
