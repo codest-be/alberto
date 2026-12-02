@@ -68,6 +68,23 @@ for the same document can run at the same moment, on two replicas. With `React<T
   `configure: o => o with { StartFrom = ProcessorStart.CheckpointOf("old-id-1", "old-id-2") }`.
   See [Starting a new processor, renaming and merging](#starting-a-new-processor-renaming-and-merging).
 
+### One handler for a union (.NET 11)
+
+If the event types form a [union](events.md#union-types-net-11), one handler covers them with an
+exhaustive `switch`. It is one reactor, with the ordering and the single failure domain of `React<T>`:
+
+```csharp
+.ReactTo<OrderEvent>(
+    sp => async (e, cancellationToken) =>
+    {
+        var text = e switch { OrderPlaced => "placed", OrderCancelled => "cancelled" };
+        await sp.GetRequiredService<INotifier>().SendAsync(text, cancellationToken);
+    },
+    processorId: "order-notifications")
+```
+
+`React<T>(...).On<OrderEvent>(...)` works the same way next to other event types.
+
 ### The processor id matters
 
 It is the checkpoint key. Two things follow:
@@ -220,6 +237,8 @@ Then map events to it:
   three-generic overload resolves one dependency from DI at map time.
 - For full control, `map.Map<TEvent>((envelope, sp, cancellationToken) => …)` returns an `ExternalMessage`
   directly, or `null` to publish nothing for that event, which is the supported way to filter.
+- On .NET 11 both forms of `Map` accept a [union](events.md#union-types-net-11) as `TEvent` and map
+  every case. As with any event type, a later `Map` for the same case replaces the earlier one.
 - **`transport` is optional.** Omit it and entries accumulate in the table with no relay; drain
   them from your own process. Provide one and an `OutboxRelay` is registered as a hosted service.
 - The outbox owns a provided transport's **start/stop lifecycle**, but not its disposal. Reusing

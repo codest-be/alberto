@@ -5,6 +5,16 @@ section of [CHANGELOG.md](CHANGELOG.md).
 
 This file covers 0.x release-to-release steps; [docs/migrating-to-1.0.md](docs/migrating-to-1.0.md) covers the older `0.1.0-beta` to 1.0 breaking changes.
 
+## To 0.19.0
+
+[Union types](docs/events.md#union-types-net-11) on `net11.0`. Nothing to do unless you build for
+`net11.0` with trimming or Native AOT and either of these applies:
+
+| You have | Change |
+|---|---|
+| A generic method that forwards its type parameter to `IEvolve`, projection `On`, `ReactTo`, `React(...).On`, message `Map`, `DcbQuery.WithType` or `ThenEmits` | Add `[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]` to that type parameter (warning IL2091) |
+| Your own `IMessageMappingRegistry` | Put the same attribute on the type parameter of `Map<TEvent>` |
+
 ## To 0.10.0
 
 ### Three naming fixes

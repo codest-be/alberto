@@ -110,6 +110,9 @@ dotnet add package Alberto.Postgres
 
 All libraries target **net10.0** and **net11.0**.
 
+On `net11.0`, a C# union of events can be handled in one `switch`: see
+[union types](https://github.com/codest-be/alberto/blob/main/docs/events.md#union-types-net-11).
+
 ## Sixty seconds
 
 ```csharp
