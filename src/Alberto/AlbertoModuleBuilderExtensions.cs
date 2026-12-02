@@ -179,13 +179,13 @@ public static class AlbertoModuleBuilderExtensions
                         "differs in arity, not by the optional tail: no call can bind to both, and " +
                         "collapsing them would mean asking every caller that does not need " +
                         "ReactorContext to accept and ignore it.")]
-    public static AlbertoModuleBuilder ReactTo<TEvent>(
+    public static AlbertoModuleBuilder ReactTo<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(
         this AlbertoModuleBuilder builder,
         Func<IServiceProvider, Func<TEvent, CancellationToken, Task>> handlerFactory,
         string processorId,
         ReactorMode mode = ReactorMode.Async,
         Func<ProcessorExecutionOptions, ProcessorExecutionOptions>? configure = null)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(handlerFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(processorId);
@@ -254,13 +254,13 @@ public static class AlbertoModuleBuilderExtensions
                         "differs in arity, not by the optional tail: no call can bind to both, and " +
                         "collapsing them would mean asking every caller that does not need " +
                         "ReactorContext to accept and ignore it.")]
-    public static AlbertoModuleBuilder ReactTo<TEvent>(
+    public static AlbertoModuleBuilder ReactTo<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(
         this AlbertoModuleBuilder builder,
         Func<IServiceProvider, Func<TEvent, ReactorContext, CancellationToken, Task>> handlerFactory,
         string processorId,
         ReactorMode mode = ReactorMode.Async,
         Func<ProcessorExecutionOptions, ProcessorExecutionOptions>? configure = null)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(handlerFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(processorId);
@@ -329,13 +329,13 @@ public static class AlbertoModuleBuilderExtensions
                         "differs in arity, not by the optional tail: no call can bind to both, and " +
                         "collapsing them would mean asking every caller that does not need " +
                         "ReactorContext to accept and ignore it.")]
-    public static AlbertoModuleBuilder ReactTo<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+    public static AlbertoModuleBuilder ReactTo<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
         this AlbertoModuleBuilder builder,
         Func<THandler, Func<TEvent, CancellationToken, Task>> methodSelector,
         string? processorId = null,
         ReactorMode mode = ReactorMode.Async,
         Func<ProcessorExecutionOptions, ProcessorExecutionOptions>? configure = null)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where THandler : class
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -426,13 +426,13 @@ public static class AlbertoModuleBuilderExtensions
                         "differs in arity, not by the optional tail: no call can bind to both, and " +
                         "collapsing them would mean asking every caller that does not need " +
                         "ReactorContext to accept and ignore it.")]
-    public static AlbertoModuleBuilder ReactTo<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+    public static AlbertoModuleBuilder ReactTo<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
         this AlbertoModuleBuilder builder,
         Func<THandler, Func<TEvent, ReactorContext, CancellationToken, Task>> methodSelector,
         string? processorId = null,
         ReactorMode mode = ReactorMode.Async,
         Func<ProcessorExecutionOptions, ProcessorExecutionOptions>? configure = null)
-        where TEvent : class, IEvent
+        where TEvent : IEvent
         where THandler : class
     {
         ArgumentNullException.ThrowIfNull(builder);

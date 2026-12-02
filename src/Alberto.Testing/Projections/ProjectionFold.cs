@@ -94,6 +94,7 @@ internal sealed class ProjectionFold<TState> where TState : new()
     private void Project(IEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        @event = EventUnion.Unwrap(@event);
 
         if (EventTypeAttribute.GetEventType(@event.GetType()) is null)
             throw new SpecificationException(

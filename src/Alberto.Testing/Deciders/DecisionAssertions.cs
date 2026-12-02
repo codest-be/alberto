@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Alberto.Results;
 
 namespace Alberto.Testing;
@@ -86,11 +87,14 @@ public abstract class DecisionAssertions<TSelf> where TSelf : DecisionAssertions
     /// Says nothing about the other events. Use <see cref="ThenEmitsOnly{TEvent}"/> when this is
     /// the only event the decision is allowed to emit.
     /// </remarks>
-    public TSelf ThenEmits<TEvent>(Func<TEvent, bool>? match = null) where TEvent : IEvent
+    public TSelf ThenEmits<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(Func<TEvent, bool>? match = null) where TEvent : IEvent
     {
         ThenSucceeds();
 
-        var candidates = Decision.Events.OfType<TEvent>().ToList();
+        var candidates = Decision.Events
+            .Select(e => EventUnion.TryConvert(typeof(TEvent), e))
+            .OfType<TEvent>()
+            .ToList();
 
         if (candidates.Count == 0)
             throw new SpecificationException(
@@ -109,7 +113,7 @@ public abstract class DecisionAssertions<TSelf> where TSelf : DecisionAssertions
     /// Asserts the decision succeeded and emitted exactly one event, of type
     /// <typeparamref name="TEvent"/>, optionally matching <paramref name="match"/>.
     /// </summary>
-    public TSelf ThenEmitsOnly<TEvent>(Func<TEvent, bool>? match = null) where TEvent : IEvent
+    public TSelf ThenEmitsOnly<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(Func<TEvent, bool>? match = null) where TEvent : IEvent
     {
         ThenSucceeds();
 

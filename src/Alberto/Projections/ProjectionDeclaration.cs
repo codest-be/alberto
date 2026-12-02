@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Frozen;
 
 namespace Alberto.Projections;
@@ -33,7 +34,7 @@ internal interface IProjectionEventHandler<TState>
 /// Typed handler that deserializes the event from the envelope and delegates
 /// to user-provided <c>id</c> and <c>apply</c> functions.
 /// </summary>
-internal sealed class ProjectionEventHandler<TState, TEvent>(
+internal sealed class ProjectionEventHandler<TState, [DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(
     Func<TEvent, string?> getId,
     Func<TState, TEvent, ProjectionContext, ProjectionResult<TState>> apply)
     : IProjectionEventHandler<TState>
@@ -42,10 +43,10 @@ internal sealed class ProjectionEventHandler<TState, TEvent>(
     public object ParseEvent(IEventEnvelope envelope, EventSerializer? serializer)
         => EventEnvelopeExtensions.DeserializeEvent<TEvent>(envelope, serializer);
 
-    public string? GetDocumentId(object parsedEvent) => getId((TEvent)parsedEvent);
+    public string? GetDocumentId(object parsedEvent) => getId(EventUnion.As<TEvent>(parsedEvent));
 
     public ProjectionResult<TState> Apply(TState state, object parsedEvent, ProjectionContext ctx)
-        => apply(state, (TEvent)parsedEvent, ctx);
+        => apply(state, EventUnion.As<TEvent>(parsedEvent), ctx);
 }
 
 /// <summary>
@@ -134,7 +135,8 @@ public sealed class ProjectionDeclaration<TState> where TState : new()
     public string? GetDocumentId<TEvent>(TEvent @event) where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(@event);
-        return GetHandler(EventTypeAttribute.GetEventTypeId(@event.GetType())).GetDocumentId(@event);
+        var unwrapped = EventUnion.Unwrap(@event);
+        return GetHandler(EventTypeAttribute.GetEventTypeId(unwrapped.GetType())).GetDocumentId(unwrapped);
     }
 
     /// <summary>
@@ -149,7 +151,8 @@ public sealed class ProjectionDeclaration<TState> where TState : new()
         where TEvent : IEvent
     {
         ArgumentNullException.ThrowIfNull(@event);
-        return GetHandler(EventTypeAttribute.GetEventTypeId(@event.GetType())).Apply(state, @event, context);
+        var unwrapped = EventUnion.Unwrap(@event);
+        return GetHandler(EventTypeAttribute.GetEventTypeId(unwrapped.GetType())).Apply(state, unwrapped, context);
     }
 
     /// <summary>
@@ -164,7 +167,7 @@ public sealed class ProjectionDeclaration<TState> where TState : new()
     public bool Handles(IEvent @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        var id = EventTypeAttribute.GetEventType(@event.GetType())?.Id;
+        var id = EventTypeAttribute.GetEventType(EventUnion.Unwrap(@event).GetType())?.Id;
         return id is not null && HandledEventTypes.Contains(id);
     }
 
@@ -264,7 +267,7 @@ public sealed class ProjectionDeclarationBuilder<TState> where TState : new()
     /// <exception cref="InvalidOperationException">
     /// Thrown if the same event type is registered more than once.
     /// </exception>
-    public ProjectionDeclarationBuilder<TState> On<TEvent>(
+    public ProjectionDeclarationBuilder<TState> On<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(
         Func<TEvent, string?> id,
         Func<TState, TEvent, ProjectionContext, ProjectionResult<TState>> apply)
         where TEvent : IEvent
@@ -272,14 +275,18 @@ public sealed class ProjectionDeclarationBuilder<TState> where TState : new()
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(apply);
 
-        var eventTypeId = EventTypeAttribute.GetEventTypeId(typeof(TEvent));
+        var handler = new ProjectionEventHandler<TState, TEvent>(id, apply);
 
-        if (!_eventTypes.Add(eventTypeId))
-            throw new InvalidOperationException(
-                $"Projection '{_processorId}': event type '{eventTypeId}' ({typeof(TEvent).Name}) " +
-                $"is already registered. Each event type can only have one handler.");
+        foreach (var eventTypeId in EventUnion.TypeIds(typeof(TEvent)))
+        {
+            if (!_eventTypes.Add(eventTypeId))
+                throw new InvalidOperationException(
+                    $"Projection '{_processorId}': event type '{eventTypeId}' ({typeof(TEvent).Name}) " +
+                    $"is already registered. Each event type can only have one handler.");
 
-        _handlers[eventTypeId] = new ProjectionEventHandler<TState, TEvent>(id, apply);
+            _handlers[eventTypeId] = handler;
+        }
+
         return this;
     }
 

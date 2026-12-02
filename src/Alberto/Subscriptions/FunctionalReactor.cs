@@ -1,15 +1,16 @@
+using System.Diagnostics.CodeAnalysis;
 namespace Alberto.Subscriptions;
 
 /// <summary>
 /// A reactor that delegates event handling to a function.
 /// Used by the <c>ReactTo(...)</c> helpers for declarative side-effect registration.
 /// </summary>
-internal sealed class FunctionalReactor<TEvent>(
+internal sealed class FunctionalReactor<[DynamicallyAccessedMembers(EventUnion.Members)] TEvent>(
     string processorId,
     Func<TEvent, ReactorContext, CancellationToken, Task> handler,
     int maxConcurrency = 1,
     EventSerializer? serializer = null) : IBatchableProcessor, IProcessorLifecycle
-    where TEvent : class, IEvent
+    where TEvent : IEvent
 {
     public string ProcessorId { get; } = processorId;
 
@@ -17,10 +18,7 @@ internal sealed class FunctionalReactor<TEvent>(
 
     public bool IsRebuilding { get; set; }
 
-    public IReadOnlySet<string> HandledEventTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        EventTypeAttribute.GetEventTypeId(typeof(TEvent))
-    };
+    public IReadOnlySet<string> HandledEventTypes { get; } = new HashSet<string>(EventUnion.TypeIds(typeof(TEvent)), StringComparer.Ordinal);
 
     public Task ProcessEventAsync(IEventEnvelope @event, CancellationToken cancellationToken = default)
     {

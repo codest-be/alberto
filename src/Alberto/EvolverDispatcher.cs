@@ -36,7 +36,7 @@ internal sealed class EvolverDispatcher<TState> where TState : new()
         if (evolver is IGeneratedEvolver<TState> generated && generated.GeneratedFor == evolverType)
         {
             foreach (var (eventType, apply) in generated.EvolveTable())
-                dispatcher._handlers[EventTypeAttribute.GetEventTypeId(eventType)] = new Handler(eventType, apply);
+                dispatcher.Add(eventType, apply);
         }
         else
         {
@@ -58,7 +58,6 @@ internal sealed class EvolverDispatcher<TState> where TState : new()
         foreach (var iface in evolveInterfaces)
         {
             var eventType = iface.GetGenericArguments()[1];
-            var eventTypeId = EventTypeAttribute.GetEventTypeId(eventType);
             if (MethodBase.GetMethodFromHandle(OpenApplyHandle, iface.TypeHandle) is not MethodInfo applyMethod)
                 continue;
 
@@ -81,8 +80,37 @@ internal sealed class EvolverDispatcher<TState> where TState : new()
                 .Lambda<Func<TState, object, TState>>(body, stateParam, eventParam)
                 .Compile();
 
-            _handlers[eventTypeId] = new Handler(eventType, applyDelegate);
+            Add(eventType, applyDelegate);
         }
+    }
+
+    // A union handler type is registered once per case, wrapping the case back up on the way in.
+    [UnconditionalSuppressMessage("Trimming", "IL2067",
+        Justification = "Every type here is the TEvent of an IEvolve<,> the evolver implements, and that " +
+                        "type parameter is annotated to keep its public constructors.")]
+    private void Add(Type handlerType, Func<TState, object, TState> apply)
+    {
+        if (!EventUnion.IsUnion(handlerType))
+        {
+            AddHandler(handlerType, apply);
+            return;
+        }
+
+        foreach (var caseType in EventUnion.CaseTypes(handlerType))
+            AddHandler(caseType, (state, @event) => apply(state, EventUnion.TryConvert(handlerType, @event)!), handlerType);
+    }
+
+    private void AddHandler(Type eventType, Func<TState, object, TState> apply, Type? union = null)
+    {
+        var id = EventTypeAttribute.GetEventTypeId(eventType);
+
+        // Which of the two ran would depend on interface order, so a union may not overlap anything.
+        if (_handlers.TryGetValue(id, out var existing) && (union is not null || existing.FromUnion))
+            throw new InvalidOperationException(
+                $"Event type '{id}' is handled twice by this evolver: a union IEvolve<TState, TEvent> " +
+                "covers all of its cases, so no case may have a handler of its own or belong to a second union.");
+
+        _handlers[id] = new Handler(eventType, apply, union is not null);
     }
 
     public TState Evolve(TState state, IEventEnvelope envelope)
@@ -99,6 +127,7 @@ internal sealed class EvolverDispatcher<TState> where TState : new()
     /// </summary>
     public TState Evolve(TState state, IEvent @event)
     {
+        @event = EventUnion.Unwrap(@event);
         var eventTypeId = EventTypeAttribute.GetEventTypeId(@event.GetType());
 
         if (!_handlers.TryGetValue(eventTypeId, out var handler))
@@ -122,8 +151,10 @@ internal sealed class EvolverDispatcher<TState> where TState : new()
         return handler.Evolve(state, envelope, deserialize);
     }
 
-    private sealed class Handler(Type eventType, Func<TState, object, TState> applyDelegate)
+    private sealed class Handler(Type eventType, Func<TState, object, TState> applyDelegate, bool fromUnion)
     {
+        public bool FromUnion => fromUnion;
+
         // The schema version the CLR event type declares — read once and cached.
         // Used to guard against silently deserialising a stale-version envelope through
         // raw JSON when the caller should have threaded a serializer/upcaster chain.

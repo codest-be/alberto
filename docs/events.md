@@ -326,6 +326,46 @@ an `OrderPlaced` with `Currency = "USD"`.
 
 No migration of existing rows is needed; the upcaster runs on every read of an old event.
 
+## Union types (.NET 11)
+
+On `net11.0` a C# union can stand for a closed set of events. Declare it with `: IEvent`; every
+case must be an `[EventType]` event.
+
+```csharp
+[EventType("order-placed")]  public sealed record OrderPlaced(string OrderId) : IEvent;
+[EventType("order-shipped")] public sealed record OrderShipped(string OrderId) : IEvent;
+
+public union OrderEvent(OrderPlaced, OrderShipped) : IEvent;
+
+public partial class OrderEvolver : Evolver<OrderState>, IEvolve<OrderState, OrderEvent>
+{
+    public OrderState Apply(OrderState state, OrderEvent @event) => @event switch
+    {
+        OrderPlaced => state with { Status = OrderStatus.Placed },
+        OrderShipped => state with { Status = OrderStatus.Shipped }, // leaving a case out is a compiler warning
+    };
+}
+```
+
+A union is never an event type of its own. It has no `[EventType]`, is not registered, and nothing
+about it is stored.
+
+- **A union value** is accepted wherever an event is: `Decision.Succeed`, `Evolve`, `Spec` and
+  `ProjectionSpec`, `EventSerializer`, `TestEvents.NewEvent`. The case it holds is what is used, so
+  `Decision.Events` contains cases. An empty (`default`) union is refused.
+- **A union as the handler type** covers all of its cases: `IEvolve<TState, TUnion>`,
+  projection `On<TUnion>`, `ReactTo<TUnion>` and `React(...).On<TUnion>`, message `Map<TUnion, ...>`,
+  `DcbQuery.WithType<TUnion>()`, `ThenEmits<TUnion>()`.
+- **A case is handled once.** An evolver, projection or multi-type reactor refuses a case that is
+  also registered on its own or through a second union.
+
+Register the cases as usual, whether by assembly scan or generated registry. Unions work under
+Native AOT. On `net11.0`, a generic method of your own that forwards a type parameter to one of these
+registrations needs `[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]`
+on it, because a union's cases are read from its constructors.
+
+---
+
 ## Native AOT and trimming
 
 `WithEventsFrom(assembly)` finds event types by reflection, and a plain evolver is dispatched
