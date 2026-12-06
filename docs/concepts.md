@@ -193,7 +193,7 @@ as a position, called a **checkpoint**, stored per processor in
 - `RewindAsync` is the single deliberate escape hatch that writes unconditionally. It exists for
   operators.
 - `SaveIfLeaseHeldAsync` on `IFencedCheckpointStore` makes the write conditional on still holding
-  the processor or tenant lease, so a partitioned replica cannot clobber a newer checkpoint.
+  the processor lease, so a partitioned replica cannot clobber a newer checkpoint.
 
 **Lag** is `head position − checkpoint position`. It is the number you watch in production:
 the `alberto.processor.lag` gauge reports it per processor, and
@@ -272,7 +272,8 @@ One schema per module, containing:
 | `alberto_projection_rebuild_meta` | Rebuild state machine |
 | `alberto_dead_letter_events` | Events that exhausted their retries |
 | `alberto_outbox_entries` | Outbox, `pending → processing → delivered/failed` |
-| `alberto_tenants`, `alberto_tenant_leases`, `alberto_tenant_assignments` | Multi-tenancy |
+| `alberto_tenants` | Tenants seen by appends (multi-tenancy) |
+| `alberto_tenant_leases`, `alberto_tenant_assignments` | Created by the migrations; nothing writes them |
 
 One further table, `alberto_tenant_shards`, exists only if you shard a module's tenants across
 databases, and it lives in a separate control database rather than in any module's schema. See
