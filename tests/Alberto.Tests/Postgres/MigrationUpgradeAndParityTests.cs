@@ -149,6 +149,11 @@ public sealed class MigrationUpgradeAndParityTests
         // 012 (multi-tenant only): alberto_tenants catalog table must exist.
         Assert.True((await TableExistsAsync(conn, "alberto_tenants")), "migration 012 creates the alberto_tenants catalog table");
 
+        // 014 (multi-tenant only): the tenant leases nothing ever wrote are gone.
+        Assert.False((await TableExistsAsync(conn, "alberto_tenant_leases")), "migration 014 drops alberto_tenant_leases");
+        Assert.False((await TableExistsAsync(conn, "alberto_tenant_assignments")), "migration 014 drops alberto_tenant_assignments");
+        Assert.False((await FunctionExistsAsync(conn, "alberto_save_checkpoint_if_lease_held")), "migration 014 drops the tenant-lease fenced checkpoint write");
+
         // 016: existing outbox tables must gain the complete leased-claim fence.
         await AssertOutboxClaimLeaseColumnsExistAsync(conn);
 

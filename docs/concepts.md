@@ -273,7 +273,6 @@ One schema per module, containing:
 | `alberto_dead_letter_events` | Events that exhausted their retries |
 | `alberto_outbox_entries` | Outbox, `pending → processing → delivered/failed` |
 | `alberto_tenants` | Tenants seen by appends (multi-tenancy) |
-| `alberto_tenant_leases`, `alberto_tenant_assignments` | Created by the migrations; nothing writes them |
 
 One further table, `alberto_tenant_shards`, exists only if you shard a module's tenants across
 databases, and it lives in a separate control database rather than in any module's schema. See

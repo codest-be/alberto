@@ -104,8 +104,6 @@ delays the other tenants on that processor. Keep the handler fast: let a reactor
 each item to a job queue that schedules tenants fairly, and append the result as new events when
 the job finishes.
 
-The schema has an `alberto_tenant_leases` table, but nothing in Alberto writes to it.
-
 ## Reading a projection for a tenant
 
 The tenant is a constructor argument, not ambient, when you build a store yourself:

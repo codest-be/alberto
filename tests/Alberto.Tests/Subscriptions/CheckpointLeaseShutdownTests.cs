@@ -56,8 +56,7 @@ public sealed class CheckpointLeaseShutdownTests
             SaveAsync(processorId, position, cancellationToken);
 
         public Task<bool> SaveIfLeaseHeldAsync(
-            string processorId, long position, string consumerId, string replicaId, long fenceToken,
-            bool useProcessorLeaseFencing = false, CancellationToken cancellationToken = default)
+            string processorId, long position, string consumerId, string replicaId, long fenceToken, CancellationToken cancellationToken = default)
         {
             if (fenceToken == 0) return Task.FromResult(false);
             Data[processorId] = position;
@@ -92,7 +91,7 @@ public sealed class CheckpointLeaseShutdownTests
         var inner = new TokenFencedStore();
         await using var cache = new CachingCheckpointStore(inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
         LeaseAwareControlLoopGroup? group = null;
-        cache.SetFencingContext(new FencingContext("c", "r", true, id => group?.GetFenceToken(id) ?? 0));
+        cache.SetFencingContext(new FencingContext("c", "r", id => group?.GetFenceToken(id) ?? 0));
 
         group = new LeaseAwareControlLoopGroup(
             [BuildLoop("p1")], new Lease(7), "c", "r", flushCheckpoints: cache.FlushAsync);
@@ -162,8 +161,7 @@ public sealed class CheckpointLeaseShutdownTests
         }
 
         public async Task<bool> SaveIfLeaseHeldAsync(
-            string processorId, long position, string consumerId, string replicaId, long fenceToken,
-            bool useProcessorLeaseFencing = false, CancellationToken cancellationToken = default)
+            string processorId, long position, string consumerId, string replicaId, long fenceToken, CancellationToken cancellationToken = default)
         {
             if (Interlocked.Exchange(ref _first, 0) == 1)
             {
@@ -184,7 +182,7 @@ public sealed class CheckpointLeaseShutdownTests
         await using var cache = new CachingCheckpointStore(inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
         // Buffered first, fenced after: under fencing SaveAsync would write through itself.
         await cache.SaveAsync("p", 100, cancellationToken);
-        cache.SetFencingContext(new FencingContext("c", "r", true, _ => 1));
+        cache.SetFencingContext(new FencingContext("c", "r", _ => 1));
 
         var flush = cache.FlushAsync(cancellationToken);
         await inner.Entered.Task;
@@ -204,7 +202,7 @@ public sealed class CheckpointLeaseShutdownTests
         await using var cache = new CachingCheckpointStore(inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
         // Buffered first, fenced after: under fencing SaveAsync would write through itself.
         await cache.SaveAsync("p", 100, cancellationToken);
-        cache.SetFencingContext(new FencingContext("c", "r", true, _ => 1));
+        cache.SetFencingContext(new FencingContext("c", "r", _ => 1));
 
         var flush = cache.FlushAsync(cancellationToken);
         await inner.Entered.Task;

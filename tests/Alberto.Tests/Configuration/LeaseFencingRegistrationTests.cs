@@ -333,19 +333,6 @@ public class FencingContextRegistrationTests
     }
 
     /// <summary>
-    /// Kills L157 NoCoverage Boolean mutation — UseProcessorLeaseFencing: true → false.
-    /// The fencing context must declare that processor-lease fencing is in use.
-    /// </summary>
-    [Fact]
-    public async Task FencingContext_UseProcessorLeaseFencing_is_true()
-    {
-        var store = await StartAndStopHostAsync(replicaId: "pod-1");
-
-        Assert.True(store.CapturedContext!.UseProcessorLeaseFencing, "processor-lease fencing must be activated so that checkpoint writes are fenced " +
-            "against the lease generation rather than always proceeding");
-    }
-
-    /// <summary>
     /// Kills L157 from the other direction: the module key (as ConsumerId) and replica id
     /// must be forwarded to the FencingContext so claim_by records contain the right identity.
     /// </summary>
