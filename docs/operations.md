@@ -311,13 +311,17 @@ every tenant's events for it. There is no per-tenant split; see
 [multi-tenancy.md](multi-tenancy.md#replicas-and-tenants).
 
 A crashed replica's leases expire after `LeaseDuration` (60 s by default) and are picked up by the
-survivors. To force reacquisition sooner, delete the rows; the application reacquires on its next
-scan:
+survivors. To hand them over sooner, delete that replica's rows once you know it has stopped; a
+survivor takes them on its next scan:
 
 ```sql
-DELETE FROM orders.alberto_processor_leases;                               -- every lease
-DELETE FROM orders.alberto_processor_leases WHERE replica_id = 'worker-3'; -- one replica's
+DELETE FROM orders.alberto_processor_leases WHERE replica_id = 'worker-3';
 ```
+
+**Never delete a live replica's lease.** Its loop keeps dispatching the batch in hand until its
+next renewal notices the loss, while another replica already processes the same events. Fencing
+rejects the old replica's checkpoint write, but whatever its handlers did in the meantime (a
+reactor's email, an HTTP call) happens twice. To clear every lease, stop every replica first.
 
 ## Telemetry
 
