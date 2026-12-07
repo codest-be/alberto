@@ -34,8 +34,10 @@ internal sealed class DeadLetterDueGate(
 {
     private readonly Dictionary<string, WakeSignal> _signals =
         processorIds.Distinct().ToDictionary(id => id, _ => new WakeSignal());
+    private readonly Lock _lock = new();
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private Task? _stopped;
 
     /// <summary>Waits until a probe finds a due entry for <paramref name="processorId"/>.</summary>
     public Task WaitAsync(string processorId, CancellationToken cancellationToken) =>
@@ -43,19 +45,32 @@ internal sealed class DeadLetterDueGate(
 
     public void Start()
     {
-        _cts = new CancellationTokenSource();
-        _loop = RunAsync(_cts.Token);
+        lock (_lock)
+        {
+            if (_cts is not null || _stopped is not null)
+                return;
+            _cts = new CancellationTokenSource();
+            _loop = RunAsync(_cts.Token);
+        }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (_cts is null)
+        lock (_lock)
+        {
+            _stopped ??= StopAsync(_cts, _loop);
+            return new ValueTask(_stopped);
+        }
+    }
+
+    private static async Task StopAsync(CancellationTokenSource? cts, Task? loop)
+    {
+        if (cts is null)
             return;
-        await _cts.CancelAsync();
-        if (_loop is not null)
-            await _loop;
-        _cts.Dispose();
-        _cts = null;
+        await cts.CancelAsync();
+        if (loop is not null)
+            await loop;
+        cts.Dispose();
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
