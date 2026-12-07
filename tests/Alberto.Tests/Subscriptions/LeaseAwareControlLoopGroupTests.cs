@@ -645,4 +645,53 @@ public sealed class LeaseAwareControlLoopGroupTests
         Assert.Equal(["b"], mgr.Requests[1]);
         Assert.Equal(0, mgr.SingleAcquires);
     }
+
+    [Fact]
+    public async Task Concurrent_stops_both_wait_for_a_running_renewal_callback()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mgr = new BlockingRenewalLeaseManager();
+        var group = new LeaseAwareControlLoopGroup(
+            allLoops: [],
+            leaseManager: mgr,
+            consumerId: "consumer",
+            replicaId: "replica");
+
+        await group.StartAsync(ct);
+        Assert.True(mgr.RenewalEntered.Wait(TimeSpan.FromSeconds(5), ct));
+
+        var first = group.StopAsync(ct);
+        var second = group.StopAsync(ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), ct);
+
+        Assert.False(first.IsCompleted);
+        Assert.False(second.IsCompleted);
+
+        mgr.ReleaseRenewal.Set();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await group.DisposeAsync();
+    }
+
+    private sealed class BlockingRenewalLeaseManager : IProcessorLeaseManager
+    {
+        public TimeSpan LeaseDuration => TimeSpan.FromMilliseconds(150);
+        public ManualResetEventSlim RenewalEntered { get; } = new();
+        public ManualResetEventSlim ReleaseRenewal { get; } = new();
+
+        public Task<IProcessorLease?> TryAcquireAsync(
+            string consumerId, string processorId, string replicaId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IProcessorLease?>(null);
+
+        public Task<IReadOnlyList<string>> RenewLeasesAsync(
+            string consumerId, string replicaId, CancellationToken cancellationToken = default)
+        {
+            RenewalEntered.Set();
+            ReleaseRenewal.Wait(TimeSpan.FromSeconds(10));
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
+
+        public Task ReleaseAllLeasesAsync(
+            string consumerId, string replicaId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
 }
