@@ -17,6 +17,17 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.19.1] - 2026-12-07
+
+One fix for host shutdown. Upgrade if you stop a host from two places at once, as a
+`WebApplicationFactory` test of a minimal-hosting app does. No migrations, no API changes.
+
+### Fixed
+
+- Stopping a host from two callers at once no longer fails with a `NullReferenceException` from `DeadLetterDueGate.DisposeAsync`, once per module on Postgres. A minimal-hosting app under `WebApplicationFactory` is stopped by its own `app.Run()` and by the factory together, and both reached the dead-letter gate's dispose; the second one disposed a token source the first had already cleared. The gate now stops once and every caller waits for that stop, and the control loops and the lease group read their token source and timers once, so stopping and disposing are safe in every state and from concurrent callers. With leases on, every concurrent stopper still waits for the lease timers before the leases are released (#314)
+
+---
+
 ## [0.19.0] - 2026-12-02
 
 C# union types work as events and as handler types on .NET 11. A minor with one break, which only
@@ -1263,7 +1274,8 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/codest-be/alberto/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/codest-be/alberto/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/codest-be/alberto/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/codest-be/alberto/compare/v0.16.1...v0.17.0
