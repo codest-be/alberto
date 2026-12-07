@@ -232,14 +232,13 @@ internal sealed class LeaseAwareControlLoopGroup : IHostedService, IAsyncDisposa
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         // Stop timers first
-        if (_renewalTimer is not null) await _renewalTimer.DisposeAsync();
-        if (_scanTimer is not null) await _scanTimer.DisposeAsync();
-        _renewalTimer = null;
-        _scanTimer = null;
+        if (Interlocked.Exchange(ref _renewalTimer, null) is { } renewalTimer) await renewalTimer.DisposeAsync();
+        if (Interlocked.Exchange(ref _scanTimer, null) is { } scanTimer) await scanTimer.DisposeAsync();
 
-        if (_cts is not null)
+        var cts = Volatile.Read(ref _cts);
+        if (cts is not null)
         {
-            try { await _cts.CancelAsync(); }
+            try { await cts.CancelAsync(); }
             catch (ObjectDisposedException) { }
         }
 

@@ -182,9 +182,10 @@ public sealed class ControlLoop : IHostedService, IAsyncDisposable, IHaltObserve
     /// </summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (_cts is not null)
+        var cts = Volatile.Read(ref _cts);
+        if (cts is not null)
         {
-            try { await _cts.CancelAsync(); }
+            try { await cts.CancelAsync(); }
             catch (ObjectDisposedException) { }
         }
 
