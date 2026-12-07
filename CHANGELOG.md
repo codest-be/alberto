@@ -17,6 +17,14 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.19.1] - 2026-12-07
+
+### Fixed
+
+- DeadLetterDueGate throws NullReferenceException when a host is stopped by two callers at once (#314)
+
+---
+
 ## [0.19.0] - 2026-12-02
 
 C# union types work as events and as handler types on .NET 11. A minor with one break, which only
@@ -1263,7 +1271,8 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/codest-be/alberto/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/codest-be/alberto/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/codest-be/alberto/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/codest-be/alberto/compare/v0.16.1...v0.17.0
