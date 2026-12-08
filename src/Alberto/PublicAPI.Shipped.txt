@@ -386,6 +386,8 @@ Alberto.DeadLetters.DeadLetterEntry.ClaimedBy.init -> void
 Alberto.DeadLetters.DeadLetterEntry.CreatedAt.get -> System.DateTime?
 Alberto.DeadLetters.DeadLetterEntry.CreatedAt.init -> void
 Alberto.DeadLetters.DeadLetterEntry.DeadLetterEntry() -> void
+Alberto.DeadLetters.DeadLetterEntry.DismissedAt.get -> System.DateTimeOffset?
+Alberto.DeadLetters.DeadLetterEntry.DismissedAt.init -> void
 Alberto.DeadLetters.DeadLetterEntry.Equals(Alberto.DeadLetters.DeadLetterEntry? other) -> bool
 Alberto.DeadLetters.DeadLetterEntry.ErrorMessage.get -> string!
 Alberto.DeadLetters.DeadLetterEntry.ErrorMessage.init -> void
@@ -425,8 +427,11 @@ Alberto.DeadLetters.IClaimableDeadLetterStore.CompleteRetryAsync(Alberto.DeadLet
 Alberto.DeadLetters.IDeadLetterStore
 Alberto.DeadLetters.IDeadLetterStore.ClearAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.DeadLetters.IDeadLetterStore.CountAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+Alberto.DeadLetters.IDeadLetterStore.DismissAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Alberto.DeadLetters.IDeadLetterStore.DismissLetterAsync(string! processorId, System.Guid eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Alberto.DeadLetters.IDeadLetterStore.GetAsync(string! processorId, string? tenantId = null, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Alberto.DeadLetters.DeadLetterEntry!>!>!
 Alberto.DeadLetters.IDeadLetterStore.MarkForRetryAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Alberto.DeadLetters.IDeadLetterStore.MarkLetterForRetryAsync(string! processorId, System.Guid eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Alberto.DeadLetters.IDeadLetterStore.StoreAsync(Alberto.DeadLetters.DeadLetterEntry! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.Diagnostics.ITraceContextProvider
 Alberto.Diagnostics.ITraceContextProvider.ExtractTraceContext(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! metadata) -> Alberto.Diagnostics.TraceContext?

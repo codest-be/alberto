@@ -17,6 +17,15 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.20.0] - 2026-12-08
+
+### Changed
+
+- A retry request made while a dead letter is claimed is lost when that retry fails (#319)
+- Dead letters: retry one letter, and dismiss a letter without deleting it (#317)
+
+---
+
 ## [0.19.1] - 2026-12-07
 
 One fix for host shutdown. Upgrade if you stop a host from two places at once, as a
@@ -1274,7 +1283,8 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/codest-be/alberto/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/codest-be/alberto/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/codest-be/alberto/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/codest-be/alberto/compare/v0.17.0...v0.18.0

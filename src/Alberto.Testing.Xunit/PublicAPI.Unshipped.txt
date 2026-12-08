@@ -1,16 +1,1 @@
 #nullable enable
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissedLetter_IsNeverClaimed() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissedLetter_MarkedForRetryOnItsOwn_IsClaimed() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.MarkLetterForRetryAsync_AfterItsRetryCompleted_ReturnsFalse() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.MarkLetterForRetryAsync_ThenClaim_ClaimsOnlyThatLetter() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.DismissAsync_Processor_DismissesEveryLetterOfThatProcessor() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.DismissLetterAsync_KeepsTheLetterVisibleWithItsDismissal() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.MarkForRetryAsync_Processor_LeavesDismissedLettersAlone() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.MarkLetterForRetryAsync_MarksOnlyThatLetter() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.MarkLetterForRetryAsync_UndoesItsDismissal() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.PerLetterOperations_OnAnUnknownLetter_ReturnFalseAndCreateNothing() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.DeadLetterStoreSpecification.StoreAsync_SameEventAfterDismissal_KeepsTheDismissal() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissLetterAsync_WhileClaimed_KeepsTheClaim() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissLetterAsync_WhileClaimed_ThenRetryFails_StaysDismissed() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.MarkForRetryAsync_WhileClaimed_ThenRetryFails_IsClaimableAgain() -> System.Threading.Tasks.Task!
-Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.MarkLetterForRetryAsync_WhileClaimed_ThenRetryFails_IsClaimableAgain() -> System.Threading.Tasks.Task!
