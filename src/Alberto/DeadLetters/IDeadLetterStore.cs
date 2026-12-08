@@ -113,7 +113,12 @@ public interface IDeadLetterStore
     /// <see cref="MarkLetterForRetryAsync"/>. A repeat failure of the
     /// same event keeps the dismissal.
     /// </summary>
-    /// <remarks>The default throws <see cref="NotSupportedException"/>.</remarks>
+    /// <remarks>
+    /// Dismissing does not fence a retry that already holds a claim on the letter: that dispatch
+    /// runs to its end. If it succeeds the event was handled after all, and
+    /// <see cref="IClaimableDeadLetterStore.CompleteRetryAsync"/> removes the letter; if it fails
+    /// the letter stays dismissed. The default throws <see cref="NotSupportedException"/>.
+    /// </remarks>
     /// <returns><see langword="true"/> when the entry exists and was dismissed.</returns>
     Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
         => throw new NotSupportedException($"{GetType().Name} does not support dismissing a dead letter.");

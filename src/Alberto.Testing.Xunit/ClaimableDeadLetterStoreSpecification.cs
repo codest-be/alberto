@@ -486,4 +486,43 @@ public abstract class ClaimableDeadLetterStoreSpecification : DeadLetterStoreSpe
         Assert.False(await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct));
         Assert.Equal(0, await store.CountAsync(ProcessorId, Ct));
     }
+
+    /// <summary>
+    /// Dismissing a letter whose retry is already claimed keeps the claim: the in-flight dispatch
+    /// still owns the row. Its success removes the letter, because the event was handled.
+    /// </summary>
+    [Fact]
+    public async Task DismissLetterAsync_WhileClaimed_KeepsTheClaim()
+    {
+        var store = await CreateClaimableStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct);
+        var claim = Assert.Single(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct));
+
+        Assert.True(await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct));
+
+        Assert.True(await store.CompleteRetryAsync(claim, Ct));
+        Assert.Equal(0, await store.CountAsync(ProcessorId, Ct));
+    }
+
+    /// <summary>A dismissed letter whose claimed retry fails again stays dismissed.</summary>
+    [Fact]
+    public async Task DismissLetterAsync_WhileClaimed_ThenRetryFails_StaysDismissed()
+    {
+        var store = await CreateClaimableStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct);
+        var claim = Assert.Single(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct));
+        await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct);
+
+        Assert.True(await store.AbandonRetryAsync(claim, Ct));
+
+        Assert.NotNull(Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct)).DismissedAt);
+    }
 }

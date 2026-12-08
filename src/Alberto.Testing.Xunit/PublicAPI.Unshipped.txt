@@ -10,3 +10,5 @@ Alberto.Testing.Xunit.DeadLetterStoreSpecification.MarkLetterForRetryAsync_Marks
 Alberto.Testing.Xunit.DeadLetterStoreSpecification.MarkLetterForRetryAsync_UndoesItsDismissal() -> System.Threading.Tasks.Task!
 Alberto.Testing.Xunit.DeadLetterStoreSpecification.PerLetterOperations_OnAnUnknownLetter_ReturnFalseAndCreateNothing() -> System.Threading.Tasks.Task!
 Alberto.Testing.Xunit.DeadLetterStoreSpecification.StoreAsync_SameEventAfterDismissal_KeepsTheDismissal() -> System.Threading.Tasks.Task!
+Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissLetterAsync_WhileClaimed_KeepsTheClaim() -> System.Threading.Tasks.Task!
+Alberto.Testing.Xunit.ClaimableDeadLetterStoreSpecification.DismissLetterAsync_WhileClaimed_ThenRetryFails_StaysDismissed() -> System.Threading.Tasks.Task!
