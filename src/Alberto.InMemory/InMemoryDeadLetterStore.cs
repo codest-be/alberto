@@ -28,6 +28,7 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
             {
                 Id = existing.Id,
                 RetryRequested = existing.RetryRequested,
+                DismissedAt = existing.DismissedAt,
                 ClaimedAt = existing.ClaimedAt,
                 ClaimExpiresAt = existing.ClaimExpiresAt,
                 ClaimedBy = existing.ClaimedBy,
@@ -100,13 +101,46 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
         foreach (var key in _entries.Keys.Where(k => k.ProcessorId == processorId))
         {
             // CAS so a concurrent refresh or claim is not overwritten with a stale copy.
+            // A dismissed letter is retried only on its own (the per-letter overload).
             while (_entries.TryGetValue(key, out var entry)
+                   && entry.DismissedAt is null
                    && !_entries.TryUpdate(key, entry with { RetryRequested = true }, entry))
             {
             }
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> MarkLetterForRetryAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => Task.FromResult(Update((processorId, eventId), e => e with { RetryRequested = true, DismissedAt = null }));
+
+    /// <inheritdoc />
+    public Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => Task.FromResult(Update((processorId, eventId), Dismiss));
+
+    /// <inheritdoc />
+    public Task DismissAsync(string processorId, CancellationToken cancellationToken = default)
+    {
+        foreach (var key in _entries.Keys.Where(k => k.ProcessorId == processorId))
+            Update(key, e => e.DismissedAt is null ? Dismiss(e) : e);
+        return Task.CompletedTask;
+    }
+
+    private DeadLetterEntry Dismiss(DeadLetterEntry entry) =>
+        entry with { DismissedAt = _timeProvider.GetUtcNow(), RetryRequested = false, NextRetryAt = null };
+
+    // CAS on an existing entry only: an entry that is gone (a completed retry) is not recreated.
+    private bool Update((string, Guid) key, Func<DeadLetterEntry, DeadLetterEntry> change)
+    {
+        while (_entries.TryGetValue(key, out var existing))
+        {
+            if (_entries.TryUpdate(key, change(existing), existing))
+                return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -147,6 +181,7 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
         // make the claim CAS-style.
         var candidates = _entries.Values
             .Where(e => e.ProcessorId == processorId
+                        && e.DismissedAt is null
                         && (e.RetryRequested || (dueAt is { } due && e.NextRetryAt <= due))
                         && (e.ClaimExpiresAt is null || e.ClaimExpiresAt < now))
             .OrderBy(e => e.FailedAt)

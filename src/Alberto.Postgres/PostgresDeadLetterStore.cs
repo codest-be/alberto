@@ -144,7 +144,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
             : string.Empty;
 
         var sql = $"""
-            SELECT id, processor_id, event_id, event_type, event_data, error_message, stack_trace, attempt_count, failed_at, global_position, retry_requested, {tenantSelect}, next_retry_at, redelivery_count
+            SELECT id, processor_id, event_id, event_type, event_data, error_message, stack_trace, attempt_count, failed_at, global_position, retry_requested, {tenantSelect}, next_retry_at, redelivery_count, dismissed_at
             FROM {_schema.Table("alberto_dead_letter_events")}
             WHERE processor_id = @processorId
             {tenantFilter}
@@ -180,6 +180,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 TenantId = reader.IsDBNull(11) ? null : reader.GetString(11),
                 NextRetryAt = reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
                 RedeliveryCount = reader.GetInt32(13),
+                DismissedAt = reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
             });
         }
 
@@ -245,6 +246,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
             UPDATE {_schema.Table("alberto_dead_letter_events")}
             SET retry_requested = TRUE
             WHERE processor_id = @processorId
+              AND dismissed_at IS NULL
             """;
 
         await using var conn = await _dataSource.OpenConnectionAsync(cancellationToken);
@@ -254,6 +256,46 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
         cmd.Parameters.AddWithValue("processorId", processorId);
 
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MarkLetterForRetryAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => await UpdateAsync(
+            "retry_requested = TRUE, dismissed_at = NULL",
+            "AND event_id = @eventId", processorId, eventId, cancellationToken) == 1;
+
+    /// <inheritdoc />
+    public async Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => await UpdateAsync(DismissSet, "AND event_id = @eventId", processorId, eventId, cancellationToken) == 1;
+
+    /// <inheritdoc />
+    public Task DismissAsync(string processorId, CancellationToken cancellationToken = default)
+        => UpdateAsync(DismissSet, "AND dismissed_at IS NULL", processorId, eventId: null, cancellationToken);
+
+    // The claim columns are left alone: a held lease still fences the row, and the claim
+    // queries skip dismissed rows by dismissed_at, whatever next_retry_at a repeat failure writes.
+    private const string DismissSet = "dismissed_at = now(), retry_requested = FALSE, next_retry_at = NULL";
+
+    // An UPDATE, never an upsert: a letter a retry already completed stays gone.
+    private async Task<int> UpdateAsync(
+        string set, string filter, string processorId, Guid? eventId, CancellationToken cancellationToken)
+    {
+        var sql = $"""
+            UPDATE {_schema.Table("alberto_dead_letter_events")}
+            SET {set}
+            WHERE processor_id = @processorId
+            {filter}
+            """;
+
+        await using var conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await _topology.IsMultiTenantAsync(conn, cancellationToken);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("processorId", processorId);
+        if (eventId is { } id)
+            cmd.Parameters.AddWithValue("eventId", id);
+
+        return await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -430,11 +472,13 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                     SELECT 1 FROM {table}
                     WHERE processor_id = p.id
                       AND retry_requested = TRUE
+                      AND dismissed_at IS NULL
                       AND (claim_expires_at IS NULL OR claim_expires_at < now()))
                OR EXISTS (
                     SELECT 1 FROM {table}
                     WHERE processor_id = p.id
                       AND next_retry_at <= @now
+                      AND dismissed_at IS NULL
                       AND (claim_expires_at IS NULL OR claim_expires_at < now()))
             """;
 
@@ -465,6 +509,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 FROM {_schema.Table("alberto_dead_letter_events")}
                 WHERE (retry_requested = TRUE OR next_retry_at <= @now)
                   AND processor_id = @processorId
+                  AND dismissed_at IS NULL
                   AND (claim_expires_at IS NULL OR claim_expires_at < now())
                 ORDER BY failed_at ASC
                 LIMIT @batchSize

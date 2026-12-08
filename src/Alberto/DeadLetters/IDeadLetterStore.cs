@@ -85,8 +85,51 @@ public interface IDeadLetterStore
     /// <see cref="DeadLetterRetryLoop"/>, which requires the store to also implement
     /// <see cref="IClaimableDeadLetterStore"/>. On a store that does not, the flag is
     /// recorded and nothing acts on it — the operator must drive the retry themselves.
+    /// Dismissed entries (<see cref="DeadLetterEntry.DismissedAt"/>) are left alone: retrying a
+    /// processor does not undo an operator's decision to skip a letter. Retry one of them with
+    /// <see cref="MarkLetterForRetryAsync"/>.
     /// </remarks>
     Task MarkForRetryAsync(string processorId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marks one dead letter (one event of one processor) for retry, and undoes its dismissal
+    /// if it was dismissed.
+    /// </summary>
+    /// <remarks>
+    /// Updates the existing entry in place and never creates one, so a letter the retry loop
+    /// already completed stays gone. A claim held on the entry is left untouched; as with
+    /// <see cref="MarkForRetryAsync"/>, marking is not dispatching.
+    /// The default throws <see cref="NotSupportedException"/>: a store written before
+    /// per-letter operations existed does not offer them.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the entry exists and was marked.</returns>
+    Task<bool> MarkLetterForRetryAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support retrying a single dead letter.");
+
+    /// <summary>
+    /// Dismisses one dead letter: it stays in the store, visible through
+    /// <see cref="GetAsync"/> with its <see cref="DeadLetterEntry.DismissedAt"/>, but is never
+    /// claimed for retry, automatic or manual, until it is marked again with
+    /// <see cref="MarkLetterForRetryAsync"/>. A repeat failure of the
+    /// same event keeps the dismissal.
+    /// </summary>
+    /// <remarks>
+    /// Dismissing does not fence a retry that already holds a claim on the letter: that dispatch
+    /// runs to its end. If it succeeds the event was handled after all, and
+    /// <see cref="IClaimableDeadLetterStore.CompleteRetryAsync"/> removes the letter; if it fails
+    /// the letter stays dismissed. The default throws <see cref="NotSupportedException"/>.
+    /// </remarks>
+    /// <returns><see langword="true"/> when the entry exists and was dismissed.</returns>
+    Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support dismissing a dead letter.");
+
+    /// <summary>
+    /// Dismisses every dead letter of a processor that is not dismissed yet, as
+    /// <see cref="DismissLetterAsync"/> does for one.
+    /// </summary>
+    /// <remarks>The default throws <see cref="NotSupportedException"/>.</remarks>
+    Task DismissAsync(string processorId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support dismissing dead letters.");
 }
 
 /// <summary>

@@ -1,1 +1,6 @@
 #nullable enable
+Alberto.DeadLetters.DeadLetterEntry.DismissedAt.get -> System.DateTimeOffset?
+Alberto.DeadLetters.DeadLetterEntry.DismissedAt.init -> void
+Alberto.DeadLetters.IDeadLetterStore.DismissLetterAsync(string! processorId, System.Guid eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Alberto.DeadLetters.IDeadLetterStore.DismissAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Alberto.DeadLetters.IDeadLetterStore.MarkLetterForRetryAsync(string! processorId, System.Guid eventId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
