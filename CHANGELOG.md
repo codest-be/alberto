@@ -19,10 +19,23 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ## [0.20.0] - 2026-12-08
 
+Operators can now work dead letters one at a time: retry a single letter, or dismiss one so it
+stays on record but is never retried. A minor because it adds API. Two Postgres migrations, both
+an added column (`014`, `015`), which run on startup as usual.
+
+### Added
+
+- `IDeadLetterStore.MarkLetterForRetryAsync(processorId, eventId)` marks one letter for retry instead of every letter of the processor, and returns `false` when the letter is gone (the retry loop already completed it). It never recreates a letter (#317)
+- `IDeadLetterStore.DismissLetterAsync(processorId, eventId)` and `DismissAsync(processorId)` dismiss letters without deleting them. A dismissed letter stays visible through `GetAsync` with its new `DeadLetterEntry.DismissedAt`, is never claimed for retry, automatic or manual, and keeps its dismissal when the same event fails again. `MarkLetterForRetryAsync` undoes it; the processor-wide `MarkForRetryAsync` leaves dismissed letters alone. Dismissing does not stop a retry already in flight: if that retry succeeds the letter is removed, if it fails the letter stays dismissed (#317)
+- `DeadLetterStoreSpecification` and `ClaimableDeadLetterStoreSpecification` in `Alberto.Testing.Xunit` gain facts for all of the above (#317, #319)
+
 ### Changed
 
-- A retry request made while a dead letter is claimed is lost when that retry fails (#319)
-- Dead letters: retry one letter, and dismiss a letter without deleting it (#317)
+- The three new methods are default interface methods that throw `NotSupportedException`, so a dead-letter store of your own still compiles. If it runs the conformance specifications, the new facts fail until you implement them
+
+### Fixed
+
+- Marking a dead letter for retry while the retry loop holds a claim on it no longer gets lost when that retry fails. Abandoning a failed retry used to clear the retry request unconditionally; it now keeps a request made after the claim, so the letter is claimed again on the next poll. Applies to `MarkForRetryAsync` and `MarkLetterForRetryAsync` alike (#319)
 
 ---
 
