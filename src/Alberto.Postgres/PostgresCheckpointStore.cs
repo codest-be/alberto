@@ -204,26 +204,17 @@ public sealed class PostgresCheckpointStore : IFencedCheckpointStore, ICheckpoin
 
     public async Task<bool> SaveIfLeaseHeldAsync(
         string processorId, long position, string consumerId, string replicaId,
-        long fenceToken, bool useProcessorLeaseFencing = false, CancellationToken cancellationToken = default)
+        long fenceToken, CancellationToken cancellationToken = default)
     {
-        await using var cmd = _dataSource.CreateCommand();
-
-        // Tenant leases carry no generation — a replica holds one per tenant and none of them
-        // names an owner of this processor — so that variant keeps the four-argument signature
-        // and the token is not sent. See migration 021.
-        cmd.CommandText = useProcessorLeaseFencing
-            ? $"SELECT {_schema.Function("alberto_save_checkpoint_if_processor_lease_held")}" +
-              "(@processorId, @consumerId, @replicaId, @position, @fenceToken)"
-            : $"SELECT {_schema.Function("alberto_save_checkpoint_if_lease_held")}" +
-              "(@processorId, @consumerId, @replicaId, @position)";
+        await using var cmd = _dataSource.CreateCommand(
+            $"SELECT {_schema.Function("alberto_save_checkpoint_if_processor_lease_held")}" +
+            "(@processorId, @consumerId, @replicaId, @position, @fenceToken)");
 
         cmd.Parameters.AddWithValue("processorId", processorId);
         cmd.Parameters.AddWithValue("consumerId", consumerId);
         cmd.Parameters.AddWithValue("replicaId", replicaId);
         cmd.Parameters.AddWithValue("position", position);
-
-        if (useProcessorLeaseFencing)
-            cmd.Parameters.AddWithValue("fenceToken", fenceToken);
+        cmd.Parameters.AddWithValue("fenceToken", fenceToken);
 
         var result = await cmd.ExecuteScalarAsync(cancellationToken);
         return result is true;
@@ -256,30 +247,21 @@ public sealed class PostgresCheckpointStore : IFencedCheckpointStore, ICheckpoin
         IReadOnlyList<CheckpointWrite> writes, FencingContext? fencing, CancellationToken cancellationToken)
     {
         var checkpoints = _schema.Table("alberto_processor_checkpoints");
-        var processorFencing = fencing is { UseProcessorLeaseFencing: true };
+        var processorFencing = fencing is not null;
 
-        // Which input rows may write. Processor leases also pin the generation; a tenant lease
-        // only says the replica is alive (see alberto_save_checkpoint_if_lease_held).
-        var leased = fencing switch
-        {
-            null => "SELECT * FROM input",
-            { UseProcessorLeaseFencing: true } =>
-                $"""
-                SELECT i.* FROM input i
-                JOIN {_schema.Table("alberto_processor_leases")} l
-                  ON l.consumer_id = @consumer_id AND l.processor_id = i.processor_id
-                 AND l.replica_id = @replica_id AND l.expires_at > now() AND l.fence_token = i.fence_token
-                """,
-            _ =>
-                $"""
-                SELECT * FROM input WHERE EXISTS (
-                    SELECT 1 FROM {_schema.Table("alberto_tenant_leases")}
-                    WHERE consumer_id = @consumer_id AND replica_id = @replica_id AND expires_at > now())
-                """,
-        };
+        // Which input rows may write: those whose processor lease this replica holds, in the
+        // generation the write presents.
+        var leased = fencing is null
+            ? "SELECT * FROM input"
+            : $"""
+              SELECT i.* FROM input i
+              JOIN {_schema.Table("alberto_processor_leases")} l
+                ON l.consumer_id = @consumer_id AND l.processor_id = i.processor_id
+               AND l.replica_id = @replica_id AND l.expires_at > now() AND l.fence_token = i.fence_token
+              """;
 
-        // Fence guard and token bookkeeping only for processor leases, exactly as the
-        // single-row functions: the other two modes never read or write fence_token.
+        // Fence guard and token bookkeeping only when fenced, exactly as the single-row
+        // function: an unfenced save never reads or writes fence_token.
         var updateGuard = processorFencing ? "AND c.fence_token <= x.fence_token" : "";
         var updateToken = processorFencing ? "fence_token = GREATEST(c.fence_token, x.fence_token)," : "";
         var insertColumns = processorFencing ? ", fence_token" : "";

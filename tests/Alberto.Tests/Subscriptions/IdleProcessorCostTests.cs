@@ -310,7 +310,7 @@ public sealed class IdleProcessorCostTests
         var inner = new CountingFencedStore();
         var time = new FakeTimeProvider();
         await using var cache = new CachingCheckpointStore(inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1), timeProvider: time);
-        cache.SetFencingContext(new FencingContext("consumer", "replica", true, _ => 7));
+        cache.SetFencingContext(new FencingContext("consumer", "replica", _ => 7));
 
         await cache.SaveSkipForwardAsync("p1", 10);
         await cache.SaveSkipForwardAsync("p2", 10);
@@ -371,7 +371,7 @@ public sealed class IdleProcessorCostTests
         }
 
         public Task<bool> SaveIfLeaseHeldAsync(string processorId, long position, string consumerId, string replicaId,
-            long fenceToken, bool useProcessorLeaseFencing = false, CancellationToken cancellationToken = default)
+            long fenceToken, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _writes);
             Stored[processorId] = position;

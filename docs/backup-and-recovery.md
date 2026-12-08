@@ -24,8 +24,8 @@ for taking the backup.
 | `alberto_projection_rebuild_meta` | Which version readers see, and any rebuild in flight | Rebuildable, but a stale copy strands readers on a version that no longer exists |
 | `alberto_outbox_entries` | Messages waiting to go out, and delivered ones kept for `deliveredRetention` | Undelivered entries are lost work. The events survive, the intent to publish them does not |
 | `alberto_dead_letter_events` | Events a processor gave up on | Losing them loses the record of what failed; the events themselves are still in the log |
-| `alberto_processor_leases`, `alberto_tenant_leases` | Who is allowed to run what, right now | Nothing. They expire and are re-acquired |
-| `alberto_tenants`, `alberto_tenant_assignments` | Tenant registry (multi-tenant stores) | Configuration, not derived. Back it up like configuration |
+| `alberto_processor_leases` | Who is allowed to run what, right now | Nothing. They expire and are re-acquired |
+| `alberto_tenants` | Tenant registry (multi-tenant stores) | Configuration, not derived. Back it up like configuration |
 | `alberto_store_imprint` | Records whether this store is single- or multi-tenant | The migrator re-derives it by sniffing `alberto_events` for a `tenant_id` column |
 | `schemaversions` | DbUp's migration journal | Restore it *with* the schema it describes. A journal that disagrees with the tables is worse than no journal |
 
@@ -117,7 +117,7 @@ the state you are about to correct.
    Dead letters are the separate case: read them with `IDeadLetterStore.GetAsync` and re-dispatch
    them with `MarkForRetryAsync` once the handler is known to be good.
 
-4. **Leave the leases alone.** `alberto_processor_leases` and `alberto_tenant_leases` restore with
+4. **Leave the leases alone.** `alberto_processor_leases` restores with
    expiry times in the past and are re-acquired on the first poll.
 
 5. **On a sharded module, reconcile the catalog.** Compare `ITenantShardMap.GetAllAsync` against

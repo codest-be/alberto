@@ -70,7 +70,7 @@ public sealed class BatchedCheckpointAndLeaseTests(BatchedCheckpointFixture fixt
             tokens[id] = (await leases.TryAcquireAsync(consumer, id, "replica-a", Ct))!.FenceToken;
 
         await using var cache = new CachingCheckpointStore(Store(), TimeSpan.FromHours(1), TimeSpan.FromHours(1));
-        cache.SetFencingContext(new FencingContext(consumer, "replica-a", UseProcessorLeaseFencing: true, id => tokens[id]));
+        cache.SetFencingContext(new FencingContext(consumer, "replica-a", id => tokens[id]));
         var violations = 0;
         cache.OnFenceViolation = _ => violations++;
 
@@ -107,7 +107,7 @@ public sealed class BatchedCheckpointAndLeaseTests(BatchedCheckpointFixture fixt
         var processor = NewId("p");
         var leases = Leases();
         var stale = (await leases.TryAcquireAsync(consumer, processor, "replica-a", Ct))!.FenceToken;
-        var fencing = new FencingContext(consumer, "replica-a", UseProcessorLeaseFencing: true);
+        var fencing = new FencingContext(consumer, "replica-a");
 
         Assert.Equal(CheckpointWriteResult.Written, (await Batch().SaveManyAsync([new(processor, 10, null, stale)], fencing, Ct))[processor].Result);
 
@@ -190,7 +190,7 @@ public sealed class BatchedCheckpointAndLeaseTests(BatchedCheckpointFixture fixt
     }
 }
 
-/// <summary>The same batched write on the multi-tenant schema, in both fencing modes.</summary>
+/// <summary>The same batched write on the multi-tenant schema.</summary>
 [Trait("Category", "Integration")]
 public sealed class BatchedCheckpointMultiTenantTests(FenceTokenMultiTenantFixture fixture)
     : IClassFixture<FenceTokenMultiTenantFixture>
@@ -198,7 +198,7 @@ public sealed class BatchedCheckpointMultiTenantTests(FenceTokenMultiTenantFixtu
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task SaveMany_IsFencedByTheProcessorLease_OrByATenantLease()
+    public async Task SaveMany_IsFencedByTheProcessorLease()
     {
         ICheckpointBatchStore batch = new PostgresCheckpointStore(fixture.DataSource);
         var leases = new PostgresProcessorLeaseManager(fixture.DataSource);
@@ -208,27 +208,9 @@ public sealed class BatchedCheckpointMultiTenantTests(FenceTokenMultiTenantFixtu
 
         var processorMode = await batch.SaveManyAsync(
             [new(held, 10, null, token), new(notHeld, 10, null, token)],
-            new FencingContext(consumer, "replica-a", UseProcessorLeaseFencing: true), Ct);
+            new FencingContext(consumer, "replica-a"), Ct);
 
         Assert.Equal(CheckpointWriteResult.Written, processorMode[held].Result);
         Assert.Equal(CheckpointWriteResult.Fenced, processorMode[notHeld].Result);
-
-        var tenantMode = new FencingContext(consumer, "replica-a");
-        // the replica holds no tenant lease
-        Assert.Equal(CheckpointWriteResult.Fenced, (await batch.SaveManyAsync([new(held, 20, 10, 0)], tenantMode, Ct))[held].Result);
-
-        await using (var conn = await fixture.DataSource.OpenConnectionAsync(Ct))
-        await using (var cmd = new NpgsqlCommand(
-            """
-            INSERT INTO alberto_tenant_leases (consumer_id, tenant_id, replica_id, expires_at)
-            VALUES (@consumer_id, 'tenant-1', 'replica-a', now() + INTERVAL '1 minute')
-            """, conn))
-        {
-            cmd.Parameters.AddWithValue("consumer_id", consumer);
-            await cmd.ExecuteNonQueryAsync(Ct);
-        }
-
-        Assert.Equal(CheckpointWriteResult.Written, (await batch.SaveManyAsync([new(held, 20, 10, 0)], tenantMode, Ct))[held].Result);
-        Assert.Equal(20, await new PostgresCheckpointStore(fixture.DataSource).GetAsync(held, Ct));
     }
 }

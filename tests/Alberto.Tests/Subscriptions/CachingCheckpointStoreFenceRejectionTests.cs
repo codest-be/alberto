@@ -321,7 +321,7 @@ public class CachingCheckpointStoreFenceRejectionTests
         var inner = new FencedCheckpointStore(leaseHeld: false);
         await using var cache = new CachingCheckpointStore(
             inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
-        cache.SetFencingContext(new FencingContext("consumer-1", "replica-1", UseProcessorLeaseFencing: true));
+        cache.SetFencingContext(new FencingContext("consumer-1", "replica-1"));
 
         var violationFired = false;
         cache.SubscribeFenceViolation(_ => violationFired = true);
@@ -439,7 +439,6 @@ public class CachingCheckpointStoreFenceRejectionTests
             string consumerId,
             string replicaId,
             long fenceToken,
-            bool useProcessorLeaseFencing = false,
             CancellationToken cancellationToken = default)
         {
             FencedWrites++;

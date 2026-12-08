@@ -85,7 +85,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
         Assert.NotNull(first);
         Assert.True((await store.SaveIfLeaseHeldAsync(
             processorId, 100, consumerId, "replica-a", first!.FenceToken,
-            useProcessorLeaseFencing: true, Ct)));
+            Ct)));
 
         // Generation 2: A stalls, its lease lapses, B takes over and makes progress.
         await ExpireLeaseAsync(consumerId, processorId);
@@ -93,7 +93,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
         Assert.NotNull(second);
         Assert.True((await store.SaveIfLeaseHeldAsync(
             processorId, 200, consumerId, "replica-b", second!.FenceToken,
-            useProcessorLeaseFencing: true, Ct)));
+            Ct)));
 
         // Generation 3: B goes away in turn and A picks the processor back up.
         await ExpireLeaseAsync(consumerId, processorId);
@@ -105,7 +105,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
         // checkpoint to 500, skipping everything between 200 and 500.
         var stale = await store.SaveIfLeaseHeldAsync(
             processorId, 500, consumerId, "replica-a", first.FenceToken,
-            useProcessorLeaseFencing: true, Ct);
+            Ct);
 
         Assert.False(stale, "generation 1 was superseded the moment replica B acquired the lease");
         Assert.Equal(200, await store.GetAsync(processorId, Ct));
@@ -124,7 +124,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
 
         var saved = await store.SaveIfLeaseHeldAsync(
             processorId, 42, consumerId, "replica-a", lease!.FenceToken,
-            useProcessorLeaseFencing: true, Ct);
+            Ct);
 
         Assert.True(saved);
         Assert.Equal(42, await store.GetAsync(processorId, Ct));
@@ -143,7 +143,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
 
         var saved = await store.SaveIfLeaseHeldAsync(
             processorId, 42, consumerId, "replica-b", lease!.FenceToken,
-            useProcessorLeaseFencing: true, Ct);
+            Ct);
 
         Assert.False(saved);
         Assert.Null((await store.GetAsync(processorId, Ct)));
@@ -163,7 +163,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
 
         var saved = await store.SaveIfLeaseHeldAsync(
             processorId, 42, consumerId, "replica-a", lease!.FenceToken,
-            useProcessorLeaseFencing: true, Ct);
+            Ct);
 
         Assert.False(saved);
     }
@@ -188,7 +188,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
 
         Assert.True((await store.SaveIfLeaseHeldAsync(
             processorId, 7, consumerId, "replica-a", lease!.FenceToken,
-            useProcessorLeaseFencing: true, Ct)), "a renewal is the same ownership, not a new one");
+            Ct)), "a renewal is the same ownership, not a new one");
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class FencedCheckpointFenceTokenTests(FenceTokenSingleTenantFixtur
 
 /// <summary>
 /// Processor-lease fencing has to work in both tenancy modes. The control loop turns it on
-/// unconditionally (<c>UseProcessorLeaseFencing: true</c>), and the lease manager is registered
+/// unconditionally, and the lease manager is registered
 /// for every module regardless of tenancy, so a multi-tenant deployment that enables leases runs
 /// exactly this path.
 /// </summary>
@@ -253,7 +253,7 @@ public sealed class FencedCheckpointMultiTenantParityTests(FenceTokenMultiTenant
 
         var saved = await store.SaveIfLeaseHeldAsync(
             processorId, 99, consumerId, "replica-a", lease!.FenceToken,
-            useProcessorLeaseFencing: true, Ct);
+            Ct);
 
         Assert.True(saved);
         Assert.Equal(99, await store.GetAsync(processorId, Ct));
