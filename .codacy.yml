@@ -1,0 +1,6 @@
+---
+# TSQLLint lints SQL Server's dialect; the migrations are PostgreSQL.
+engines:
+  tsqllint:
+    exclude_paths:
+      - "src/Alberto.Postgres/Migrations/**"
