@@ -100,6 +100,10 @@ public sealed record DeadLetterEntry
 
     /// <summary>Opaque fencing token for the active retry claim. Null when not claimed.</summary>
     public Guid? ClaimId { get; init; } = null;
+
+    // Bumped by every mark for retry. A claim carries the value it was made on, so abandoning it
+    // clears the retry flag only when no mark arrived while the claim was held.
+    internal long RetryRequestVersion { get; init; }
 }
 
 /// <summary>

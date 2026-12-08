@@ -187,7 +187,9 @@ public interface IClaimableDeadLetterStore : IDeadLetterStore
     /// stays in the dead letter table but is no longer scheduled for automatic retry. Used when a
     /// dispatch throws — the handler is still failing, so re-running it on the next poll would just
     /// busy-loop. The entry must be explicitly re-marked via <see cref="IDeadLetterStore.MarkForRetryAsync"/> to
-    /// retry again. Worker crashes are handled by lease expiry, not this method.
+    /// retry again. A mark made while the claim was held is such a request and survives: only the
+    /// request the claim was made on is cleared, so the entry is claimable again.
+    /// Worker crashes are handled by lease expiry, not this method.
     /// </summary>
     /// <returns><see langword="true"/> when the active claim was abandoned.</returns>
     Task<bool> AbandonRetryAsync(DeadLetterClaim claim, CancellationToken cancellationToken = default);

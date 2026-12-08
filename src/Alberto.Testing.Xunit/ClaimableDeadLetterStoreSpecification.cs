@@ -525,4 +525,45 @@ public abstract class ClaimableDeadLetterStoreSpecification : DeadLetterStoreSpe
 
         Assert.NotNull(Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct)).DismissedAt);
     }
+
+    /// <summary>
+    /// A letter marked for retry on its own while its retry is claimed keeps that request when the
+    /// retry fails: the failure is re-recorded, the claim abandoned, and the letter is claimable
+    /// again. Abandoning clears only the request the claim was made on.
+    /// </summary>
+    [Fact]
+    public Task MarkLetterForRetryAsync_WhileClaimed_ThenRetryFails_IsClaimableAgain() =>
+        MarkWhileClaimed_ThenRetryFails_IsClaimableAgain(
+            (store, entry) => store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct));
+
+    /// <summary>
+    /// As <see cref="MarkLetterForRetryAsync_WhileClaimed_ThenRetryFails_IsClaimableAgain"/>, for
+    /// the processor-wide <c>MarkForRetryAsync</c>.
+    /// </summary>
+    [Fact]
+    public Task MarkForRetryAsync_WhileClaimed_ThenRetryFails_IsClaimableAgain() =>
+        MarkWhileClaimed_ThenRetryFails_IsClaimableAgain(
+            (store, _) => store.MarkForRetryAsync(ProcessorId, Ct));
+
+    private async Task MarkWhileClaimed_ThenRetryFails_IsClaimableAgain(
+        Func<IClaimableDeadLetterStore, DeadLetterEntry, Task> mark)
+    {
+        var store = await CreateClaimableStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct);
+        var claim = Assert.Single(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker-1", cancellationToken: Ct));
+
+        await mark(store, entry);
+        // The retry fails: the loop re-records the failure, then abandons its claim.
+        await store.StoreAsync(entry with { Id = Guid.NewGuid(), ErrorMessage = "Retry failed" }, Ct);
+        Assert.True(await store.AbandonRetryAsync(claim, Ct));
+
+        Assert.True(Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct)).RetryRequested);
+        Assert.Single(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker-2", cancellationToken: Ct));
+    }
 }

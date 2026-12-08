@@ -28,6 +28,7 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
             {
                 Id = existing.Id,
                 RetryRequested = existing.RetryRequested,
+                RetryRequestVersion = existing.RetryRequestVersion,
                 DismissedAt = existing.DismissedAt,
                 ClaimedAt = existing.ClaimedAt,
                 ClaimExpiresAt = existing.ClaimExpiresAt,
@@ -104,7 +105,7 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
             // A dismissed letter is retried only on its own (the per-letter overload).
             while (_entries.TryGetValue(key, out var entry)
                    && entry.DismissedAt is null
-                   && !_entries.TryUpdate(key, entry with { RetryRequested = true }, entry))
+                   && !_entries.TryUpdate(key, MarkForRetry(entry), entry))
             {
             }
         }
@@ -114,7 +115,10 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
 
     /// <inheritdoc />
     public Task<bool> MarkLetterForRetryAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
-        => Task.FromResult(Update((processorId, eventId), e => e with { RetryRequested = true, DismissedAt = null }));
+        => Task.FromResult(Update((processorId, eventId), e => MarkForRetry(e) with { DismissedAt = null }));
+
+    private static DeadLetterEntry MarkForRetry(DeadLetterEntry entry) =>
+        entry with { RetryRequested = true, RetryRequestVersion = entry.RetryRequestVersion + 1 };
 
     /// <inheritdoc />
     public Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
@@ -219,7 +223,9 @@ internal sealed class InMemoryDeadLetterStore(TimeProvider? timeProvider = null)
 
             var abandoned = existing with
             {
-                RetryRequested = false,
+                // A mark made while the claim was held is a new request and must survive.
+                RetryRequested = existing.RetryRequested
+                                 && existing.RetryRequestVersion != claim.Entry.RetryRequestVersion,
                 // Unchanged since the claim means nothing rescheduled it; left due it would be
                 // re-claimed on the next poll. A re-recorded failure's new schedule is kept.
                 NextRetryAt = existing.NextRetryAt == claim.Entry.NextRetryAt ? null : existing.NextRetryAt,

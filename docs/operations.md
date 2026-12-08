@@ -203,7 +203,8 @@ an entry for good: it stays in the table and in `GetAsync`, with its `DismissedA
 loop never claims it, not even when the same event fails again. A processor-wide
 `MarkForRetryAsync` leaves dismissed entries alone; marking one with `MarkLetterForRetryAsync`
 undoes its dismissal. Both return `false` when the entry is gone, for instance because its retry
-just succeeded; they never recreate it. `CountAsync` counts dismissed entries too.
+just succeeded; they never recreate it. `CountAsync` counts dismissed entries too. A mark on
+an entry whose retry is in flight is not lost if that retry fails: the entry is retried again.
 
 The retry loop runs in **the module's control loop**, not in the caller. Marking entries against a
 module that is not running leaves them marked and waiting.
