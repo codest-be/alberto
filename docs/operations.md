@@ -26,7 +26,7 @@ var rebuilds    = sp.GetRequiredKeyedService<IProjectionRebuildStore>("orders");
 | Interface | Does |
 |---|---|
 | `ICheckpointStore` | `GetAsync`, `ResetAsync` (back to 0), `RewindAsync` (to an exact position) |
-| `IDeadLetterStore` | `GetAsync`, `CountAsync`, `MarkForRetryAsync`, `ClearAsync` |
+| `IDeadLetterStore` | `GetAsync`, `CountAsync`, `MarkForRetryAsync`, `MarkLetterForRetryAsync`, `DismissAsync`, `DismissLetterAsync`, `ClearAsync` |
 | `IProjectionRebuildStore` | `ListAsync`, `GetAsync`, `StartAsync`, `RequestPromotionAsync`, `RequestAbortAsync` |
 | `ITenantShardMap` | `ResolveAsync`, `AssignAsync`, `GetAllAsync`: the tenant → shard catalog |
 
@@ -196,6 +196,14 @@ and runs them through the handler again. Succeed and the entry is deleted; throw
 *abandoned* (left in the table with the new error, no longer scheduled) so a still-broken handler
 does not busy-loop. Fix the handler, deploy, then mark them again. There is at most one entry per
 processor and event: an event that fails again updates its entry rather than adding a second one.
+
+**One letter at a time.** `MarkLetterForRetryAsync(processorId, eventId)` marks a single entry;
+`DismissLetterAsync(processorId, eventId)` (or `DismissAsync(processorId)` for all of them) parks
+an entry for good: it stays in the table and in `GetAsync`, with its `DismissedAt`, but the retry
+loop never claims it, not even when the same event fails again. A processor-wide
+`MarkForRetryAsync` leaves dismissed entries alone; marking one with `MarkLetterForRetryAsync`
+undoes its dismissal. Both return `false` when the entry is gone, for instance because its retry
+just succeeded; they never recreate it. `CountAsync` counts dismissed entries too.
 
 The retry loop runs in **the module's control loop**, not in the caller. Marking entries against a
 module that is not running leaves them marked and waiting.

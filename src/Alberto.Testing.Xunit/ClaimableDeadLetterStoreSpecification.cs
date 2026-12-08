@@ -409,4 +409,81 @@ public abstract class ClaimableDeadLetterStoreSpecification : DeadLetterStoreSpe
 
         Assert.False(result);
     }
+
+    // ── Per-letter retry and dismissal ──────────────────────────────────────
+
+    /// <summary>A letter marked for retry on its own is the only one claimed.</summary>
+    [Fact]
+    public async Task MarkLetterForRetryAsync_ThenClaim_ClaimsOnlyThatLetter()
+    {
+        var store = await CreateClaimableStore();
+        var target = NewEntry(ProcessorId);
+        await store.StoreAsync(target, Ct);
+        await store.StoreAsync(NewEntry(ProcessorId), Ct);
+
+        await store.MarkLetterForRetryAsync(ProcessorId, target.EventId, Ct);
+
+        var claims = await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct);
+        Assert.Equal(target.EventId, Assert.Single(claims).Entry.EventId);
+    }
+
+    /// <summary>
+    /// A dismissed letter is not claimed, not even when a repeat failure scheduled it again and
+    /// the processor was marked for retry.
+    /// </summary>
+    [Fact]
+    public async Task DismissedLetter_IsNeverClaimed()
+    {
+        var store = await CreateClaimableStore();
+        var now = new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var entry = NewEntry(ProcessorId) with { NextRetryAt = now };
+        await store.StoreAsync(entry, Ct);
+        await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct);
+        await store.StoreAsync(entry with { Id = Guid.NewGuid(), NextRetryAt = now }, Ct);
+        await store.MarkForRetryAsync(ProcessorId, Ct);
+
+        Assert.Empty(await store.ClaimDueAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", now: now, cancellationToken: Ct));
+        Assert.Empty(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct));
+    }
+
+    /// <summary>A dismissed letter marked for retry on its own is claimable again.</summary>
+    [Fact]
+    public async Task DismissedLetter_MarkedForRetryOnItsOwn_IsClaimed()
+    {
+        var store = await CreateClaimableStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct);
+
+        await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct);
+
+        var claims = await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct);
+        Assert.Equal(entry.EventId, Assert.Single(claims).Entry.EventId);
+    }
+
+    /// <summary>A letter whose retry completed is gone: marking it again does not bring it back.</summary>
+    [Fact]
+    public async Task MarkLetterForRetryAsync_AfterItsRetryCompleted_ReturnsFalse()
+    {
+        var store = await CreateClaimableStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct);
+        var claim = Assert.Single(await store.ClaimRetryRequestedAsync(
+            ProcessorId, batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5),
+            claimedBy: "worker", cancellationToken: Ct));
+        Assert.True(await store.CompleteRetryAsync(claim, Ct));
+
+        Assert.False(await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct));
+        Assert.False(await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct));
+        Assert.Equal(0, await store.CountAsync(ProcessorId, Ct));
+    }
 }

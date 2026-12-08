@@ -182,12 +182,16 @@ public sealed class PostgresDeadLetterStoreTests(SingleTenantPostgresFixture fix
         var (_, underClaim, _) = await SeedRetryRequestedEntryAsync();
         Assert.Single(await store.ClaimDueAsync(
             underClaim.ProcessorId, 10, TimeSpan.FromMinutes(5), "worker", now, ct));
+        // Dismissed, then rescheduled by a repeat failure: due by next_retry_at, yet not served.
+        var (_, dismissed, _) = await SeedRetryRequestedEntryAsync(markForRetry: false, nextRetryAt: now.AddMinutes(-1));
+        Assert.True(await store.DismissLetterAsync(dismissed.ProcessorId, dismissed.EventId, ct));
+        await store.StoreAsync(dismissed, ct);
         var unknown = $"processor-{Guid.NewGuid():N}";
 
         string[] ids =
         [
             flagged.ProcessorId, scheduledDue.ProcessorId, scheduledLater.ProcessorId,
-            parked.ProcessorId, underClaim.ProcessorId, unknown,
+            parked.ProcessorId, underClaim.ProcessorId, dismissed.ProcessorId, unknown,
         ];
         var due = await ((IDeadLetterDueProbe)store).FindProcessorsWithDueAsync(ids, now, ct);
 
