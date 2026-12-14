@@ -9,7 +9,7 @@
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
@@ -47,8 +47,8 @@
          RCs pin an exact EF RC build). Declaring EF 11 would force net11 consumers onto a
          prerelease provider; EF 10 runs on net11. Move EF into the per-TFM groups above once
          Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0 ships. -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <!-- Rebus (test-only; not shipped in any packable project) -->
     <PackageVersion Include="Rebus" Version="8.10.0" />
     <PackageVersion Include="Rebus.PostgreSql" Version="9.1.1" />
