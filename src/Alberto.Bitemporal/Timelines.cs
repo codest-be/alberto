@@ -57,8 +57,10 @@ public sealed class Timelines
 
         await foreach (var envelope in _eventStore.StreamAsync(boundary, cancellationToken: cancellationToken))
         {
-            if (!knownAt.Includes(envelope))
+            if (knownAt.EndsBefore(envelope))
                 break; // positions ascend, so nothing after this is known either
+            if (!knownAt.Includes(envelope))
+                continue;
 
             lastPosition = envelope.GlobalPosition;
 

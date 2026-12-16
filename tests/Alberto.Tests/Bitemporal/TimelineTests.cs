@@ -103,6 +103,34 @@ public sealed class TimelineTests
     }
 
     [Fact]
+    public async Task A_known_at_time_cut_sees_only_what_was_recorded_by_then()
+    {
+        var f = new Fixture();
+        var fund = Guid.NewGuid();
+        await f.Append(new FundRenamed(fund, "First", Jan1));
+        await Task.Delay(20, Ct);
+        var between = DateTimeOffset.UtcNow;
+        await Task.Delay(20, Ct);
+        await f.Append(new FundRenamed(fund, "Patched", Jan15));
+
+        var then = await f.Timelines.ReadAsync(Boundary(fund), new FundEvolver(), KnownAt.Time(between), Ct);
+
+        Assert.Equal("First", then.At(Mar1).Name);
+        Assert.Single(then.Phases);
+    }
+
+    [Fact]
+    public void A_fact_says_whether_it_corrects_the_past_or_is_known_in_advance()
+    {
+        var fund = Guid.NewGuid();
+
+        Assert.True(new FundRenamed(fund, "x", Jan1).IsRetroactive(recordedAt: Feb1));
+        Assert.False(new FundRenamed(fund, "x", Jan1).IsFutureDated(recordedAt: Feb1));
+        Assert.True(new FundRenamed(fund, "x", Mar1).IsFutureDated(recordedAt: Feb1));
+        Assert.False(new FundRenamed(fund, "x", Feb1).IsRetroactive(recordedAt: Feb1));
+    }
+
+    [Fact]
     public async Task An_event_without_a_valid_time_is_valid_from_when_it_was_recorded()
     {
         var f = new Fixture();
