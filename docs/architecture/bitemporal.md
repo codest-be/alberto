@@ -1,10 +1,11 @@
-# Bi-temporal event sourcing (proposal)
+# Bi-temporal event sourcing
 
-> **Status: first slice implemented in `src/Alberto.Bitemporal`.**
-> Shipped: `IValidTime`, `KnownAt` (`Everything`, `Position`), `Timeline<TState>`, `Timelines`,
-> `.WithBitemporal()` and `LoadAsOf`. Everything else on this page (timeline projections, the
-> `Spec` verbs, `IsRetroactive`, `KnownAt.Time`, decision time) is still a proposal, and its API
-> names are sketches.
+> **Status: implemented in `src/Alberto.Bitemporal`.** `IValidTime`, `IDecisionTime`, `KnownAt`
+> (`Everything`, `Position`, `Time`, `Decided`), `Timeline<TState>` and `Timeline.Of`, `Timelines`,
+> `.WithBitemporal(b => b.TieBreakByDecisionTime())`, `LoadAsOf`, timeline projections
+> (`DeclareTimelineProjection`, `AddTimelineProjection`, `LoadTimelineAsync`) and
+> `IsRetroactive`/`IsFutureDated`. Covered by the in-memory suite and the Native AOT smoke test on
+> Postgres. "Later" and "Open questions" below are still open.
 
 An event store already answers one temporal question: *what did we know, and when did we learn it?*
 Every event has a `GlobalPosition` and a `CreatedAt`, and the log is append-only. That is
@@ -17,7 +18,7 @@ applies from January 1st has a transaction time of March 1st and a valid time of
 does a price change recorded today that applies from next month, except its valid time is in the
 future.
 
-The whole proposal follows from one observation: **Alberto already has the transaction axis.** The
+The whole design follows from one observation: **Alberto already has the transaction axis.** The
 extension adds valid time, and a fold that respects it. It does not touch positions, the append
 path, the DCB check or the schema.
 
@@ -49,8 +50,8 @@ var timeline = await timelines.ReadAsync(boundary, evolver, KnownAt.Position(jun
 var march1   = timeline.At(march1);   // as of until: March 1st, as we knew it at the June run
 ```
 
-`KnownAt` cuts the log on the transaction axis. `KnownAt.Position(p)` is exact. A proposed
-`KnownAt.Time(t)` would filter on `CreatedAt`, which Postgres stamps at transaction *start*, so two
+`KnownAt` cuts the log on the transaction axis. `KnownAt.Position(p)` is exact.
+`KnownAt.Time(t)` filters on `CreatedAt`, which Postgres stamps at transaction *start*, so two
 events can carry `CreatedAt` values in the opposite order to their positions. That doesn't matter
 for business questions ("as we knew on June 1st"). It does for replaying exactly what a past read
 saw, which is what `Position` is for.
@@ -69,7 +70,10 @@ the definition and registers its services in a deferred `Register` callback, key
 `.WithBitemporal()` registers:
 
 - a `Timelines` reader under the module key, used for reports and by `LoadAsOf` (below);
-- *(proposed)* support for timeline projections (`AddTimelineProjection`).
+- the module's `BitemporalOptions` (its tie-break), which timeline projections read too.
+
+`AddTimelineProjection` works without `.WithBitemporal()` (it then folds with the default
+tie-break), so a module can store timelines without exposing the reader.
 
 A module that never opted in has no `Timelines` to resolve, so temporal reads against it fail at
 resolution; no separate validator is needed. A module that does nothing temporal pays nothing.
@@ -201,42 +205,51 @@ A timeline projection solves both by storing the timeline and choosing the point
 ```csharp
 public static readonly TimelineProjectionDeclaration<SalaryState> Declaration =
     DeclareTimelineProjection.For<SalaryState>(nameof(SalaryTimelineProjection))
-        .Collection("salary_timelines")
-        .Key<SalaryRaised>(e => e.EmployeeId.ToString())
-        .Key<EmployeeHired>(e => e.EmployeeId.ToString())
-        .Boundary(id => DcbQuery.For("employee", id))
         .Evolver(new SalaryEvolver())
+        .On<SalaryRaised>(e => e.EmployeeId.ToString())
+        .On<EmployeeHired>(e => e.EmployeeId.ToString())
         .Build();
 
-// registered like any projection:
-m.AddTimelineProjection(SalaryTimelineProjection.Declaration, ctx => ...state store factory...);
+// registered like any projection (a store per tenant, as AddProjection takes):
+m.AddTimelineProjection(SalaryTimelineProjection.Declaration,
+    ctx => tenant => new PostgresStateStore<TimelineDocument<SalaryState>>(
+        dataSource, MyJsonContext.Default.TimelineDocumentSalaryState, schema: schema, tenantId: tenant));
 
-// read:
-var timeline = await reader.GetAsync<SalaryState>("salary_timelines", employeeId, ct);
+// read, through the reader factory AddProjection registers:
+var store = sp.GetRequiredKeyedService<Func<string?, IStateStore<TimelineDocument<SalaryState>>>>(
+    $"payroll:{nameof(SalaryTimelineProjection)}")(tenantId);
+var timeline = await store.LoadTimelineAsync(employeeId, ct);
 var today    = timeline.At(timeProvider.GetUtcNow());
-var march1   = timeline.At(march1);
 ```
 
-For each event, the control loop resolves the key, **re-reads that key's boundary** and re-folds it
-into a `Timeline<TState>`, stored as one JSONB document through the existing `IStateStore`. The cost
-is proportional to the boundary, not the log, and DCB boundaries are short by design. This is the
-planetgeek projector (sort, then project) run per entity.
+Each key's document holds its **facts** (position, valid from, recorded at, event type, version,
+payload) and the **phases** they fold to. Each arriving event is added to the facts and the key's
+timeline re-folded with the module's evolver, through the same fold `Timelines` uses. So:
 
-Why re-fold rather than patch the stored timeline:
+- A late correction lands in its place, and a future-dated fact is read with `At(now)` when its
+  time comes, with nothing scheduled.
+- Redelivery (a retry, a dead letter replayed) is a no-op: a fact already present at that position
+  is not added again.
+- It is an ordinary `ProjectionDeclaration<TimelineDocument<TState>>` registered through
+  `AddProjection`, so tenancy, `.WithRebuilds()`, dead letters and the reader factory need nothing
+  new. A rebuild replays the log and rebuilds every document from scratch.
+- Facts are stored and re-read through the module's `EventSerializer`, so upcasters keep applying
+  and nothing needs reflection under AOT. Put `TimelineDocument<TState>` in your
+  `JsonSerializerContext`.
 
-- It's correct by construction: the stored document is a pure function of the boundary, so it
-  can't drift.
-- Rebuilds (`.WithRebuilds()`), redelivery and dead-letter retries need nothing new. Re-folding
-  twice gives the same document.
-- A timeline document stores *valid* history. *Known-at* questions ("what did this projection say
-  on June 1st") are answered by `Timelines.ReadAsync` against the log with a `KnownAt` cut,
-  not by keeping old projection versions.
+The first sketch re-read each key's boundary from the event store instead of storing facts. It was
+dropped: a projection's `apply` is synchronous, the rebuild runtime that would need to give it the
+right store version is internal, and a tenant-scoped `IEventStore` read has no tenant inside the
+control loop. Storing facts costs a larger document; boundaries are short by design.
+
+A timeline document stores *valid* history. *Known-at* questions ("what did we think on June 1st")
+are answered by `Timelines.ReadAsync` against the log with a `KnownAt` cut, not by keeping old
+projection versions.
 
 Querying "every employee whose salary on March 1st exceeded X" across documents needs the phases
 as rows (`key, valid_from, valid_to, state`) with an index, so SQL can do the range search. That's
-an EF projection the application writes from the same timeline (`AddEfProjection` with one row per
-phase, deleted and re-inserted per key). The proposal doesn't ship a second storage shape until
-someone needs it.
+an EF projection the application writes from the same timeline. The package doesn't ship a second
+storage shape until someone needs it.
 
 Plain incremental projections remain valid on a bi-temporal module for anything that is honestly
 about transaction time: audit feeds, "corrections recorded this week", counters of what was
@@ -248,12 +261,17 @@ entered.
 triggers reactors today, in position order, as every event does. That's the correct default for
 audit, messaging and the outbox: the message says *we now know*.
 
-A helper on the envelope lets a reactor tell the two apart:
+Two helpers on `IValidTime` let a reactor tell the cases apart, given when the event was recorded:
 
 ```csharp
-if (envelope.IsRetroactive(@event))   // ValidFrom < CreatedAt
-    await payroll.RecalculateFrom(@event.ValidFrom);
+.ReactTo<SalaryRaised>(sp => async (e, ctx, ct) =>
+{
+    if (e.IsRetroactive(ctx.Timestamp))      // ValidFrom < recorded
+        await payroll.RecalculateFrom(e.EmployeeId, e.ValidFrom, ct);
+}, processorId: "retro-pay")
 ```
+
+`IsFutureDated` is the other side: `ValidFrom` after it was recorded.
 
 **Acting on the day a future-dated event takes effect is scheduling, and it's out of scope.**
 Pierrain modelled it as "command scheduled for D" events picked up by a scheduler. An application
@@ -262,28 +280,36 @@ effective date. Alberto does not grow a clock-driven trigger.
 
 ## Testing
 
-The specification DSLs grow one context verb each, at the stage where it's legal:
+No new verbs: the existing DSLs already cover it.
+
+A decider that takes a `Timeline<TState>` is specified with `Spec.Stateless()`, building the
+timeline with `Timeline.Of`, which folds events in hand exactly as `Timelines` does (events listed
+in recorded order, each without its own valid time valid from `recordedAt`):
 
 ```csharp
-Spec.For(new SalaryEvolver())
-    .Given(hired, raisedFromJan1RecordedMar1)
-    .KnownAt(KnownAt.Position(2))            // before the correction was recorded
-    .At(feb1)
-    .ThenState(s => s.Salary == 10_000m);
+var history = Timeline.Of(new SalaryEvolver(), recordedAt: mar1, hired, raisedFromFeb1, correctedJan1);
 
-TimelineProjectionSpec.For(SalaryTimelineProjection.Declaration)
-    .Given(hired, raisedFromJan1RecordedMar1)
-    .ThenPhases(p => p.Count == 2);
+Spec.Stateless()
+    .When(() => RaiseSalary.Decide(history, new RaiseSalary(employee, 4500m, mar1)))
+    .ThenEvents(events => ...);
 ```
 
-`Given` events need a transaction time to be testable on that axis. The spec stamps
-`ProjectionSpec.Epoch` plus the position, as it does today, and a `RecordedAt(t)` modifier on a
-given event overrides it.
+A timeline projection is a `ProjectionDeclaration`, so `ProjectionSpec` runs it:
+
+```csharp
+ProjectionSpec.For(SalaryTimelineProjection.Declaration.ToProjection(serializer))
+    .Given(raisedFromFeb1)
+    .When(correctedJan1)                       // recorded late
+    .ThenDocument(employeeId, d => Assert.Equal(5000m, d.ToTimeline().At(jan1).Amount));
+```
+
+Known-at cuts are tested against `Timelines` over the in-memory store (see
+`tests/Alberto.Tests/Bitemporal`).
 
 ## Package shape
 
 `Alberto.Bitemporal`, packable, AOT-compatible, depends on `Alberto` and `Alberto.Commands`.
-Testing verbs go into `Alberto.Testing`, behind the same types.
+It needs nothing from `Alberto.Testing`, and `Alberto.Testing` needs nothing from it.
 
 What it needs from core: nothing new. Every seam already exists:
 
@@ -294,7 +320,7 @@ What it needs from core: nothing new. Every seam already exists:
 | Deserialize with upcasting | `EventSerializer.Deserialize` |
 | Fold with the user's evolver | `Evolver<TState>.Evolve(TState, IEvent)` |
 | Temporal command load | `CommandPipeline.LoadUnder` |
-| Store a timeline document | `IStateStore<TState>` |
+| Store a timeline document | `AddProjection` with `IStateStore<TState>` |
 
 If writing it turns up a seam that's missing, that's a finding for the review, not a licence to
 reach into internals.
@@ -341,9 +367,11 @@ Where it shows up for real:
 It changes one thing in this design: which timestamp the "known at" cut and the tie-break use.
 
 ```csharp
-public interface IDecisionTime { DateTimeOffset DecidedAt { get; } }   // on the event, like IValidTime
+public sealed record RaiseApproved(Guid EmployeeId, decimal Amount, DateTimeOffset ValidFrom, DateTimeOffset DecidedAt)
+    : IEvent, IValidTime, IDecisionTime;
 
-KnownAt.Decided(june1)   // a third cut: on DecidedAt, not on position
+m.WithBitemporal(b => b.TieBreakByDecisionTime());
+await timelines.ReadAsync(boundary, evolver, KnownAt.Decided(june1), ct);
 ```
 
 - **Cut.** `KnownAt.Decided(t)` keeps events with `DecidedAt <= t` (falling back to `CreatedAt`).
@@ -357,13 +385,21 @@ KnownAt.Decided(june1)   // a third cut: on DecidedAt, not on position
   (a rebase) is `RetryOnConflict` plus a decider that can tolerate it, not a temporal concern.
 
 So tri-temporal costs one interface, one cut and one optional tie-break rule on top of the
-bi-temporal fold. That's cheap enough that the first cut should leave room for it (`KnownAt` as
-a closed set of cuts that can grow, and the tie-break as a policy rather than hard-coded), and
-cheap enough not to build it until a module needs it.
+bi-temporal fold, and that is what shipped. Two details:
+
+- **One fold, one policy.** `Timelines`, `LoadAsOf`, `Timeline.Of` and timeline projections all go
+  through the same fold, and the projection reads the policy from the module's keyed
+  `BitemporalOptions`, so a stored timeline and a fresh read cannot disagree. Switching the policy
+  on a module whose timeline projections already hold documents needs a rebuild: a key that gets no
+  new events keeps the phases it was folded to.
+- **The order is total.** An event without `IDecisionTime` is decided when recorded, for the
+  tie-break and the cut alike. Comparing decision times only when both events had one would cycle
+  (A before B by position, B before C by position, C before A by decision) and make the sort
+  undefined.
 
 ## Later
 
-Not part of the first cut; each waits for a concrete need:
+Not built; each waits for a concrete need:
 
 - **Valid time in metadata**, stamped in `AlbertoStore.AppendAsync` (the one place commands become
   `IEventToPersist`), plus a Postgres expression index. Only if SQL must sort or filter by valid time
