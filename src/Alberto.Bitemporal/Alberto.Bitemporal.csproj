@@ -10,6 +10,7 @@
         <RootNamespace>Alberto.Bitemporal</RootNamespace>
 
         <IsAotCompatible>true</IsAotCompatible>
+        <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     </PropertyGroup>
 
     <ItemGroup>
