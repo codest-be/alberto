@@ -21,19 +21,27 @@ public static class BitemporalModuleBuilderExtensions
     /// has no <see cref="Timelines"/> to resolve, so temporal reads against it fail at resolution.
     /// </para>
     /// </remarks>
-    public static AlbertoModuleBuilder WithBitemporal(this AlbertoModuleBuilder builder)
+    /// <param name="builder">The module.</param>
+    /// <param name="configure">Optional settings, such as <see cref="BitemporalOptions.TieBreakByDecisionTime"/>.</param>
+    public static AlbertoModuleBuilder WithBitemporal(
+        this AlbertoModuleBuilder builder,
+        Action<BitemporalOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        var options = new BitemporalOptions();
+        configure?.Invoke(options);
 
         return builder.Register(context =>
         {
             var key = context.ModuleKey;
+            context.Services.AddKeyedSingleton(key, options);
             context.Services.AddKeyedScoped(key, (sp, _) => new Timelines(
                 sp.GetRequiredKeyedService<IEventStore>(key),
                 sp.GetKeyedService<EventSerializer>(key)
                     ?? throw new InvalidOperationException(
                         $"Alberto module '{key}' enables bi-temporal reads but declares no events. " +
-                        "Call .WithEventsFrom(...) or .WithEvents(registry) on the module.")));
+                        "Call .WithEventsFrom(...) or .WithEvents(registry) on the module."),
+                options));
         });
     }
 }

@@ -179,13 +179,21 @@ public static class TimelineProjectionModuleBuilderExtensions
 
         return builder.AddProjection(declaration.ToProjection(folder), context =>
         {
-            folder.Serializer ??= serviceKeys
-                .Select(key => context.Services.GetKeyedService<EventSerializer>(key))
-                .FirstOrDefault(serializer => serializer is not null)
-                ?? throw new InvalidOperationException(
-                    $"Alberto module '{builder.ModuleKey}' registers timeline projection " +
-                    $"'{declaration.ProcessorId}' but declares no events. Call .WithEventsFrom(...) " +
-                    "or .WithEvents(registry) on the module.");
+            if (folder.Serializer is null)
+            {
+                // Same tie-break as the module's Timelines, or the stored timeline and a fresh read
+                // would disagree. No WithBitemporal means the default: position.
+                folder.ByDecisionTime = serviceKeys
+                    .Select(key => context.Services.GetKeyedService<BitemporalOptions>(key))
+                    .FirstOrDefault(options => options is not null)?.TieBreaksByDecisionTime ?? false;
+                folder.Serializer = serviceKeys
+                    .Select(key => context.Services.GetKeyedService<EventSerializer>(key))
+                    .FirstOrDefault(serializer => serializer is not null)
+                    ?? throw new InvalidOperationException(
+                        $"Alberto module '{builder.ModuleKey}' registers timeline projection " +
+                        $"'{declaration.ProcessorId}' but declares no events. Call .WithEventsFrom(...) " +
+                        "or .WithEvents(registry) on the module.");
+            }
 
             return stateStoreFactory(context);
         });
@@ -200,6 +208,8 @@ internal sealed class TimelineFolder<TState> where TState : new()
     internal TimelineFolder(Evolver<TState> evolver) => _evolver = evolver;
 
     internal EventSerializer? Serializer { get; set; }
+
+    internal bool ByDecisionTime { get; set; }
 
     internal ProjectionResult<TimelineDocument<TState>> Add(
         TimelineDocument<TState> document,
@@ -226,8 +236,14 @@ internal sealed class TimelineFolder<TState> where TState : new()
         // ponytail: re-deserializes the key's every fact per event; boundaries are short. Cache
         // deserialized facts per key if a key ever grows into the thousands.
         var timeline = Timelines.Fold(
-            facts.Select(fact => (fact.ValidFrom, fact.Position, serializer.Deserialize(ToEnvelope(fact, context.TenantId)))).ToList(),
-            _evolver);
+            facts.Select(fact =>
+            {
+                var payload = serializer.Deserialize(ToEnvelope(fact, context.TenantId));
+                return new Timelines.Fact(
+                    fact.ValidFrom, BitemporalOptions.DecidedAt(payload, fact.RecordedAt), fact.Position, payload);
+            }).ToList(),
+            _evolver,
+            ByDecisionTime);
 
         return new TimelineDocument<TState> { Facts = facts, Phases = [.. timeline.Phases] };
     }

@@ -12,15 +12,21 @@ namespace Alberto.Bitemporal;
 /// business questions ("as we knew on June 1st"). Not exact at the edge: the PostgreSQL backend stamps
 /// <see cref="IEventEnvelope.CreatedAt"/> when the appending transaction starts, so two events can be
 /// recorded in one order and stamped in the other.</item>
+/// <item><see cref="Decided"/>: what had been decided by then (<see cref="IDecisionTime"/>), however late
+/// it was entered. An event without a decision time is decided when it was recorded.</item>
 /// </list>
 /// </remarks>
 public readonly record struct KnownAt
 {
-    private KnownAt(long? throughPosition, DateTimeOffset? throughTime)
+    private KnownAt(long? throughPosition, DateTimeOffset? throughTime, DateTimeOffset? throughDecision = null)
     {
         ThroughPosition = throughPosition;
         ThroughTime = throughTime;
+        ThroughDecision = throughDecision;
     }
+
+    /// <summary>The last decision time the read may see, or null when the cut is not by decision.</summary>
+    public DateTimeOffset? ThroughDecision { get; }
 
     /// <summary>The last position the read may see, or null when the cut is not by position.</summary>
     public long? ThroughPosition { get; }
@@ -41,9 +47,16 @@ public readonly record struct KnownAt
     /// <summary>Only events recorded at or before <paramref name="recordedAt"/>.</summary>
     public static KnownAt Time(DateTimeOffset recordedAt) => new(null, recordedAt);
 
+    /// <summary>Only facts decided at or before <paramref name="decidedAt"/>.</summary>
+    public static KnownAt Decided(DateTimeOffset decidedAt) => new(null, null, decidedAt);
+
     internal bool Includes(IEventEnvelope envelope) =>
         (ThroughPosition is not { } position || envelope.GlobalPosition <= position) &&
         (ThroughTime is not { } time || envelope.CreatedAt <= time);
+
+    /// <summary>The decision cut, applied once the payload is read: decision time lives on the event.</summary>
+    internal bool IncludesDecision(DateTimeOffset decidedAt) =>
+        ThroughDecision is not { } decision || decidedAt <= decision;
 
     /// <summary>
     /// Whether nothing after <paramref name="envelope"/> can be included either. True only for a
