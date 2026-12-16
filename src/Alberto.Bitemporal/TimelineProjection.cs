@@ -255,9 +255,12 @@ internal sealed class TimelineFolder<TState> where TState : new()
         var timeline = Timelines.Fold(
             facts.Select(fact =>
             {
+                // Times come from the payload as read now, not as stored: an upcaster added since may
+                // have changed them, and a fresh read through Timelines would see the upcast value.
                 var payload = serializer.Deserialize(ToEnvelope(fact, context.TenantId));
+                var validFrom = payload is IValidTime valid ? valid.ValidFrom : fact.RecordedAt;
                 return new Timelines.Fact(
-                    fact.ValidFrom, BitemporalOptions.DecidedAt(payload, fact.RecordedAt), fact.Position, payload);
+                    validFrom, BitemporalOptions.DecidedAt(payload, fact.RecordedAt), fact.Position, payload);
             }).ToList(),
             _evolver,
             ByDecisionTime);

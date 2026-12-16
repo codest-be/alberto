@@ -131,6 +131,36 @@ public sealed class TimelineProjectionTests
     }
 
     [Fact]
+    public void A_refold_reads_valid_time_from_the_payload_not_from_what_was_stored()
+    {
+        // Stands for an upcaster added after the fact was stored: the stored valid time says Feb1,
+        // the payload as read now says Jan1. A fresh read sees Jan1, so the projection must too.
+        var serializer = EventSerializer.FromRegistry(Registry());
+        var projection = Declaration.ToProjection(serializer);
+        var employee = Guid.NewGuid();
+        var stale = new TimelineDocument<SalaryState>
+        {
+            Facts =
+            [
+                new TimelineFact(1, Feb1, Jan1, "bitemporal-projection-salary-set", 1,
+                    serializer.Serialize(new SalarySet(employee, 5000m, Jan1))),
+            ],
+        };
+        var context = new ProjectionContext
+        {
+            EventId = Guid.NewGuid(),
+            Position = 2,
+            Timestamp = Mar1,
+            Metadata = new Dictionary<string, string>(),
+        };
+
+        var result = Assert.IsType<ProjectionResult<TimelineDocument<SalaryState>>.Set>(
+            projection.Apply(stale, new SalarySet(employee, 6000m, Mar1), context));
+
+        Assert.Equal(5000m, result.State.ToTimeline().At(Jan15).Amount);
+    }
+
+    [Fact]
     public async Task Each_tenant_gets_its_own_timeline_from_the_ordinary_per_tenant_stores()
     {
         var employee = Guid.NewGuid();

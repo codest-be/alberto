@@ -7,7 +7,7 @@ namespace Alberto.Bitemporal;
 /// a later-recorded fact lands before it in valid time.
 /// </summary>
 /// <param name="Position">The event's global position; also what makes redelivery a no-op.</param>
-/// <param name="ValidFrom">When the fact takes effect: its <see cref="IValidTime"/>, or when it was recorded.</param>
+/// <param name="ValidFrom">When the fact took effect as first stored: its <see cref="IValidTime"/>, or when it was recorded. A re-fold reads the valid time from the payload again, so an upcaster added later still applies.</param>
 /// <param name="RecordedAt">When the event was recorded.</param>
 /// <param name="EventType">The event type id.</param>
 /// <param name="Version">The schema version <see cref="Data"/> is written at, so upcasters still apply.</param>
