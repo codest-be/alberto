@@ -8,10 +8,12 @@
 using System.Diagnostics;
 using Alberto;
 using Alberto.AotSmoke;
+using Alberto.Bitemporal;
 using Alberto.Commands;
 using Alberto.Messaging;
 using Alberto.Messaging.Postgres;
 using Alberto.Postgres;
+using Alberto.Projections;
 using Alberto.Telemetry;
 using Alberto.Upcasting;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,6 +70,9 @@ try
     builder.Services.AddAlberto(ModuleKey, module => module
         .WithPostgres(o => o with { ConnectionString = connectionString, Schema = schema, AutoMigrate = false })
         .WithEvents(SmokeEvents.Registry)
+        .WithBitemporal()
+        .AddTimelineProjection(Alberto.AotSmoke.Projections.AccountTimelines, _ => _ => new PostgresStateStore<TimelineDocument<AccountState>>(
+            dataSource, SmokeJsonContext.Default.TimelineDocumentAccountState, schema: schema))
         .AddUpcaster(DeclareUpcaster.For<FundsDeposited>(FundsDeposited.Id)
             .From<FundsDepositedV1>(1, SmokeJsonContext.Default.FundsDepositedV1, v1 => new FundsDeposited(v1.AccountId, v1.Amount, "EUR"))
             .Build())
@@ -170,6 +175,45 @@ try
         Check(result.IsSuccess, "load failed");
         Check(seen is { Opened: true, Owner: "Ada", Balance: 15m, Currency: "EUR" },
             $"reconstituted {seen}");
+    });
+
+    // ---- bi-temporal ----------------------------------------------------------------------
+    var jan1 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    var feb1 = new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero);
+    await StepAsync("bi-temporal LoadAsOf commit (a correction recorded late)", async () =>
+    {
+        var timelines = host.Services.CreateScope().ServiceProvider.GetRequiredKeyedService<Timelines>(ModuleKey);
+        foreach (var (limit, from) in new[] { (500m, feb1), (100m, jan1) }) // January recorded last
+        {
+            var result = await store.Handle(new SetOverdraftLimit(accountId, limit, from))
+                .LoadAsOf(timelines, cmd => DcbQuery.For("account", cmd.AccountId), evolver)
+                .Decide((cmd, timeline) => Decision.Succeed(new OverdraftLimitSet(cmd.AccountId, cmd.Limit, cmd.ValidFrom)))
+                .Commit(CancellationToken.None);
+            Check(result.IsSuccess, $"set limit failed: {string.Join("; ", result.Problems.Select(p => p.Message))}");
+        }
+
+        var timeline = await timelines.ReadAsync(accountBoundary, evolver);
+        Check(timeline.At(jan1.AddDays(1)).OverdraftLimit == 100m, $"January limit {timeline.At(jan1.AddDays(1)).OverdraftLimit}");
+        Check(timeline.At(feb1.AddDays(1)).OverdraftLimit == 500m, $"February limit {timeline.At(feb1.AddDays(1)).OverdraftLimit}");
+    });
+
+    await StepAsync("bi-temporal timeline projection on Postgres", async () =>
+    {
+        var reader = host.Services.GetRequiredKeyedService<Func<string?, IStateStore<TimelineDocument<AccountState>>>>(
+            $"{ModuleKey}:{Alberto.AotSmoke.Projections.AccountTimelines.ProcessorId}")(null);
+        var clock = Stopwatch.StartNew();
+        Timeline<AccountState> timeline;
+        do
+        {
+            timeline = await reader.LoadTimelineAsync(accountId);
+            if (timeline.Final.OverdraftLimit == 500m && timeline.At(jan1.AddDays(1)).OverdraftLimit == 100m)
+                break;
+            await Task.Delay(100);
+        } while (clock.Elapsed < timeout);
+
+        Check(timeline.At(jan1.AddDays(1)).OverdraftLimit == 100m, $"stored January limit {timeline.At(jan1.AddDays(1)).OverdraftLimit}");
+        Check(timeline.At(feb1.AddDays(1)).OverdraftLimit == 500m, $"stored February limit {timeline.At(feb1.AddDays(1)).OverdraftLimit}");
+        Check(timeline.Final is { Opened: true, Owner: "Ada" }, $"stored final state {timeline.Final}");
     });
 
     // ---- reactor --------------------------------------------------------------------------
