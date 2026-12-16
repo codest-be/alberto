@@ -72,7 +72,8 @@ try
         .WithEvents(SmokeEvents.Registry)
         .WithBitemporal()
         .AddTimelineProjection(Alberto.AotSmoke.Projections.AccountTimelines, _ => _ => new PostgresStateStore<TimelineDocument<AccountState>>(
-            dataSource, SmokeJsonContext.Default.TimelineDocumentAccountState, schema: schema))
+            dataSource, SmokeJsonContext.Default.TimelineDocumentAccountState,
+            projectionType: Alberto.AotSmoke.Projections.AccountTimelines.ProcessorId, schema: schema))
         .AddUpcaster(DeclareUpcaster.For<FundsDeposited>(FundsDeposited.Id)
             .From<FundsDepositedV1>(1, SmokeJsonContext.Default.FundsDepositedV1, v1 => new FundsDeposited(v1.AccountId, v1.Amount, "EUR"))
             .Build())

@@ -54,7 +54,7 @@ dotnet run -c Release --project benchmarks/Alberto.Benchmarks -- --filter '*Appe
 /src/                           # Core libraries: 11 packable, 2 not
   Alberto/                      # Event store abstractions, control loop, middleware
   Alberto.Commands/             # Command handling
-  Alberto.Bitemporal/           # Opt-in bi-temporal reads: IValidTime, Timeline, LoadAsOf
+  Alberto.Bitemporal/           # Opt-in bi-temporal: timelines, LoadAsOf, timeline projections, decision time
   Alberto.Commands.Analyzers/   # Roslyn analyzers for the command pipeline  (not packable)
   Alberto.InMemory/             # In-memory backend (dev/test)
   Alberto.Postgres/             # PostgreSQL backend, migrations

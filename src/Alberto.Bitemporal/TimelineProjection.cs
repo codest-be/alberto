@@ -152,13 +152,22 @@ public static class TimelineProjectionModuleBuilderExtensions
     /// <c>"{moduleKey}:{processorId}"</c>.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Requires the module's events to be declared (<c>WithEventsFrom</c> or <c>WithEvents</c>):
     /// facts are stored and re-read through the module's serializer, so upcasters keep applying.
+    /// </para>
+    /// <para>
+    /// Name each projection's storage: <c>PostgresStateStore</c> defaults its projection type to
+    /// <c>typeof(TState).Name</c>, which is <c>TimelineDocument`1</c> for every timeline projection,
+    /// so two of them in one schema would overwrite each other's documents for the same key.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
     /// m.AddTimelineProjection(SalaryTimelineProjection.Declaration,
-    ///     ctx =&gt; tenant =&gt; new PostgresStateStore&lt;TimelineDocument&lt;SalaryState&gt;&gt;(...));
+    ///     ctx =&gt; tenant =&gt; new PostgresStateStore&lt;TimelineDocument&lt;SalaryState&gt;&gt;(
+    ///         dataSource, MyJsonContext.Default.TimelineDocumentSalaryState,
+    ///         projectionType: nameof(SalaryTimelineProjection), schema: schema, tenantId: tenant));
     ///
     /// // read:
     /// var store = sp.GetRequiredKeyedService&lt;Func&lt;string?, IStateStore&lt;TimelineDocument&lt;SalaryState&gt;&gt;&gt;&gt;(

@@ -213,7 +213,9 @@ public static readonly TimelineProjectionDeclaration<SalaryState> Declaration =
 // registered like any projection (a store per tenant, as AddProjection takes):
 m.AddTimelineProjection(SalaryTimelineProjection.Declaration,
     ctx => tenant => new PostgresStateStore<TimelineDocument<SalaryState>>(
-        dataSource, MyJsonContext.Default.TimelineDocumentSalaryState, schema: schema, tenantId: tenant));
+        dataSource, MyJsonContext.Default.TimelineDocumentSalaryState,
+        projectionType: nameof(SalaryTimelineProjection), // see below
+        schema: schema, tenantId: tenant));
 
 // read, through the reader factory AddProjection registers:
 var store = sp.GetRequiredKeyedService<Func<string?, IStateStore<TimelineDocument<SalaryState>>>>(
@@ -236,6 +238,9 @@ timeline re-folded with the module's evolver, through the same fold `Timelines` 
 - Facts are stored and re-read through the module's `EventSerializer`, so upcasters keep applying
   and nothing needs reflection under AOT. Put `TimelineDocument<TState>` in your
   `JsonSerializerContext`.
+- Name the storage. `PostgresStateStore` defaults its projection type to `typeof(TState).Name`,
+  which is the same (``TimelineDocument`1``) for every timeline projection, so two of them in one
+  schema would overwrite each other's documents for the same key. Pass `projectionType`.
 
 The first sketch re-read each key's boundary from the event store instead of storing facts. It was
 dropped: a projection's `apply` is synchronous, the rebuild runtime that would need to give it the
