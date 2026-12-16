@@ -10,9 +10,17 @@ public sealed record Phase<TState>(DateTimeOffset ValidFrom, DateTimeOffset? Val
 /// State over valid time: what was true when, as far as the log that built it knows.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Every phase keeps the state the fold reached at its valid time, so <typeparamref name="TState"/>
+/// must be treated as immutable: the evolver returns a new state (a record with <c>with</c>) and
+/// never changes the one it was given. An evolver that mutates its input leaves every phase holding
+/// the same object, and every past phase reads as the latest state.
+/// </para>
+/// <para>
 /// There is deliberately no "current" property. Which instant is now is an input, never an
 /// implicit clock read: pass <c>timeProvider.GetUtcNow()</c> to <see cref="At"/>, so every derived
 /// result can say which instant it was computed for.
+/// </para>
 /// </remarks>
 public sealed class Timeline<TState>
 {

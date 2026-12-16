@@ -332,6 +332,12 @@ reach into internals.
 
 ## Edges
 
+- **State must be immutable.** Every phase keeps the state the fold reached at its valid time, so
+  the evolver must return a new state rather than change the one it was given (records with
+  `with`, as the `Evolver` example does). An evolver that mutates its input makes every phase
+  hold the same object, and every past phase reads as the latest state. A plain `Load` only keeps
+  the final state, so it never shows this; a timeline does. Alberto can't copy an arbitrary
+  `TState`, and can't tell a mutation from an event the evolver ignores, so it doesn't check.
 - **Sharded modules.** Positions are per database. A `KnownAt.Position` is only meaningful within
   one shard; cross-shard "known at" uses `KnownAt.Time`.
 - **Cross-tenant aggregates** on a tenant-enabled module behave as any projection does:
