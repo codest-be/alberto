@@ -115,10 +115,18 @@ public sealed class TimelineProjectionDeclaration<TState> where TState : new()
     /// <paramref name="serializer"/>. <c>AddTimelineProjection</c> calls this with the module's own
     /// serializer; call it directly only to unit-test the projection with <c>ProjectionSpec</c>.
     /// </summary>
-    public ProjectionDeclaration<TimelineDocument<TState>> ToProjection(EventSerializer serializer)
+    /// <param name="serializer">A serializer over the module's event registry.</param>
+    /// <param name="options">The module's settings, for its tie-break. Defaults to position.</param>
+    public ProjectionDeclaration<TimelineDocument<TState>> ToProjection(
+        EventSerializer serializer,
+        BitemporalOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(serializer);
-        return ToProjection(new TimelineFolder<TState>(_evolver) { Serializer = serializer });
+        return ToProjection(new TimelineFolder<TState>(_evolver)
+        {
+            Serializer = serializer,
+            ByDecisionTime = options?.TieBreaksByDecisionTime ?? false,
+        });
     }
 
     internal ProjectionDeclaration<TimelineDocument<TState>> ToProjection(TimelineFolder<TState> folder)

@@ -49,3 +49,47 @@ public sealed class Timeline<TState>
         return state;
     }
 }
+
+/// <summary>Builds a <see cref="Timeline{TState}"/> from events in hand, without a store.</summary>
+public static class Timeline
+{
+    /// <summary>
+    /// Folds <paramref name="events"/>, listed in the order they were recorded, exactly as
+    /// <see cref="Timelines"/> would. For unit tests of a decider that takes a timeline:
+    /// <code>
+    /// Spec.Stateless()
+    ///     .When(() =&gt; RaiseSalary.Decide(Timeline.Of(new SalaryEvolver(), Jan1, hired, raised), command))
+    ///     .ThenEvents(events =&gt; ...);
+    /// </code>
+    /// </summary>
+    /// <param name="evolver">The module's evolver.</param>
+    /// <param name="recordedAt">When every event was recorded: the valid and decision time of an event without its own.</param>
+    /// <param name="events">The events, in recorded order.</param>
+    public static Timeline<TState> Of<TState>(Evolver<TState> evolver, DateTimeOffset recordedAt, params IEvent[] events)
+        where TState : new() => Of(evolver, recordedAt, options: null, events);
+
+    /// <inheritdoc cref="Of{TState}(Evolver{TState}, DateTimeOffset, IEvent[])"/>
+    /// <param name="evolver">The module's evolver.</param>
+    /// <param name="recordedAt">When every event was recorded: the valid and decision time of an event without its own.</param>
+    /// <param name="options">The module's settings, for its tie-break.</param>
+    /// <param name="events">The events, in recorded order.</param>
+    public static Timeline<TState> Of<TState>(
+        Evolver<TState> evolver,
+        DateTimeOffset recordedAt,
+        BitemporalOptions? options,
+        params IEvent[] events)
+        where TState : new()
+    {
+        ArgumentNullException.ThrowIfNull(evolver);
+        ArgumentNullException.ThrowIfNull(events);
+
+        var facts = events
+            .Select((@event, i) => new Timelines.Fact(
+                @event is IValidTime valid ? valid.ValidFrom : recordedAt,
+                BitemporalOptions.DecidedAt(@event, recordedAt),
+                i + 1,
+                @event))
+            .ToList();
+        return Timelines.Fold(facts, evolver, options?.TieBreaksByDecisionTime ?? false);
+    }
+}
