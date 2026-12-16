@@ -23,6 +23,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../../src/Alberto/Alberto.csproj" />
+        <ProjectReference Include="../../src/Alberto.Bitemporal/Alberto.Bitemporal.csproj" />
         <ProjectReference Include="../../src/Alberto.Commands/Alberto.Commands.csproj" />
         <ProjectReference Include="../../src/Alberto.Postgres/Alberto.Postgres.csproj" />
         <ProjectReference Include="../../src/Alberto.Messaging/Alberto.Messaging.csproj" />

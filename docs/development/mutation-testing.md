@@ -60,6 +60,7 @@ scope of everything below.
 |---|---|---|
 | `Alberto` | yes | Core. In-memory tests cover it. |
 | `Alberto.Commands` | yes | Same. |
+| `Alberto.Bitemporal` | yes | Same. |
 | `Alberto.InMemory` | yes | Same. |
 | `Alberto.Messaging` | yes | Outbox/transport logic is backend-free. |
 | `Alberto.Telemetry` | yes | Same. |
