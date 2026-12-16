@@ -1,0 +1,402 @@
+# Bi-temporal event sourcing (proposal)
+
+> **Status: first slice implemented in `src/Alberto.Bitemporal`.**
+> Shipped: `IValidTime`, `KnownAt` (`Everything`, `Position`), `Timeline<TState>`, `Timelines`,
+> `.WithBitemporal()` and `LoadAsOf`. Everything else on this page (timeline projections, the
+> `Spec` verbs, `IsRetroactive`, `KnownAt.Time`, decision time) is still a proposal, and its API
+> names are sketches.
+
+An event store already answers one temporal question: *what did we know, and when did we learn it?*
+Every event has a `GlobalPosition` and a `CreatedAt`, and the log is append-only. That is
+**transaction time** (Fowler calls it *record time*; Pierrain *created at*; planetgeek *application
+time*).
+
+Bi-temporal event sourcing adds a second axis: *when is this true in the world?* That is **valid
+time** (*actual time*, *valid from*, *effective time*). A salary raise recorded on March 1st that
+applies from January 1st has a transaction time of March 1st and a valid time of January 1st. So
+does a price change recorded today that applies from next month, except its valid time is in the
+future.
+
+The whole proposal follows from one observation: **Alberto already has the transaction axis.** The
+extension adds valid time, and a fold that respects it. It does not touch positions, the append
+path, the DCB check or the schema.
+
+## When it earns its keep
+
+- Corrections to the past are routine, not exceptional. Payroll, insurance, contracts, finance
+  reference data, anything fed late by an outside party.
+- Changes are known before they take effect: a reorganisation, a price list, a new contract term.
+- Someone must be able to answer *"what did the report say on June 1st about March 1st, and why?"*
+
+If a correction is rare and "fix it with a new event dated today" is acceptable, stay uni-temporal.
+Bi-temporal state is a timeline, not a value, and every read has to say which point on it it wants.
+
+## The model: one question, two dates
+
+Pierrain's DDD Europe talk names three ways to look back:
+
+| Mode | Question | Valid time | Known at |
+|---|---|---|---|
+| *as at* | What did we think, back then, was true back then? | T | T |
+| *as of* | What should we have known was true at T? (corrections applied) | T | now |
+| *as of … until* | What did we think on K was true at T? | T | K |
+
+The first two are special cases of the third, and the two dates go to two different places:
+*known at* decides which part of the log is read, *valid at* which point of the result is asked for.
+
+```csharp
+var timeline = await timelines.ReadAsync(boundary, evolver, KnownAt.Position(juneRunPosition), ct);
+var march1   = timeline.At(march1);   // as of until: March 1st, as we knew it at the June run
+```
+
+`KnownAt` cuts the log on the transaction axis. `KnownAt.Position(p)` is exact. A proposed
+`KnownAt.Time(t)` would filter on `CreatedAt`, which Postgres stamps at transaction *start*, so two
+events can carry `CreatedAt` values in the opposite order to their positions. That doesn't matter
+for business questions ("as we knew on June 1st"). It does for replaying exactly what a past read
+saw, which is what `Position` is for.
+
+## Opting in
+
+```csharp
+services.AddAlberto("payroll", m => m
+    .WithPostgres(...)
+    .WithEventsFrom(typeof(SalaryRaised).Assembly)
+    .WithBitemporal());
+```
+
+Modelled on `.WithRebuilds()`: an extension method on `AlbertoModuleBuilder` that records intent on
+the definition and registers its services in a deferred `Register` callback, keyed by module.
+`.WithBitemporal()` registers:
+
+- a `Timelines` reader under the module key, used for reports and by `LoadAsOf` (below);
+- *(proposed)* support for timeline projections (`AddTimelineProjection`).
+
+A module that never opted in has no `Timelines` to resolve, so temporal reads against it fail at
+resolution; no separate validator is needed. A module that does nothing temporal pays nothing.
+
+**No schema change and no store imprint.** An event without a valid time is valid from its
+`CreatedAt`. A module with years of data can switch bi-temporality on, and its history reads as
+"effective when recorded". Switching it off again loses nothing either. Contrast `.WithTenancy()`,
+which is fixed for the life of the store.
+
+That default also covers mixed modules, which planetgeek found in practice: a rename is simply true
+from now on; a contract change has an effective date. Only the second kind declares one.
+
+## Declaring valid time
+
+On the event, as data:
+
+```csharp
+public interface IValidTime
+{
+    DateTimeOffset ValidFrom { get; }
+}
+
+[EventType("salary-raised")]
+public sealed record SalaryRaised(
+    [property: Tag("employee")] Guid EmployeeId,
+    decimal Amount,
+    DateTimeOffset ValidFrom) : IEvent, IValidTime;
+```
+
+Why an interface and not an attribute or metadata:
+
+- **It's domain data.** Arkency arrived at the same conclusion: *when* a fact applies is part of
+  the fact. It belongs in the payload, in the language of the domain, visible to deciders and tests.
+- **It's AOT-safe for free.** Reading it is a type check on an already-deserialized event. A
+  `[ValidFrom]` attribute modelled on `[Tag]` would need a reflection path, a registry-builder
+  overload and `EventTypeRegistryVerifier` parity (see *Native AOT and trimming* in AGENTS.md), all
+  to save one interface.
+- **No metadata stamping.** Every temporal fold deserializes the events it reads anyway, so it reads
+  `ValidFrom` off the event. Metadata only becomes necessary if SQL must sort or filter by valid time
+  without deserializing; see [Later](#later).
+
+The effective-date granularity is the domain's business. Planetgeek uses dates and workdays (a day
+that can cross midnight), not instants. An event with a `DateOnly EffectiveOn` implements
+`ValidFrom` by converting at the domain's own boundary:
+`EffectiveOn.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)`, or in the tenant's time zone. Alberto
+compares instants and makes no guess about calendars.
+
+## Folding: `Timeline<TState>`
+
+The one real change is the order events are applied in. Today every consumer (`Load`, `Evolver`,
+the control loop, inline projections) applies events in position order. A temporal fold:
+
+1. reads the boundary as usual (`IEventStore.StreamAsync`);
+2. drops events past the `KnownAt` cut;
+3. sorts by **(`ValidFrom`, `GlobalPosition`)**;
+4. folds with the **existing, unchanged `Evolver<TState>`**, emitting a phase each time the valid
+   time advances.
+
+The result is a timeline, not a state:
+
+```csharp
+public sealed class Timeline<TState>
+{
+    public IReadOnlyList<Phase<TState>> Phases { get; }   // ordered, non-overlapping
+    public TState At(DateTimeOffset validAt);             // the phase covering validAt, or the initial state
+    public TState Final { get; }                          // includes future-dated phases
+}
+
+public sealed record Phase<TState>(DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, TState State);
+```
+
+Position as the tie-breaker means **the later-recorded correction wins** among events valid from the
+same instant, without any domain code. Arkency first relied on implicit id ordering and had to make
+it explicit; here it's structural.
+
+Sorting by valid time also settles Pierrain's corner case on its own. Feb 1: the fund is renamed
+*Official*, recorded the same day. June 2: we discover it should have been renamed *Patched* from
+Jan 15. Sorted by valid time the fold sees *Patched* (Jan 15), then *Official* (Feb 1). The
+correction fills the gap before the later fact and does not override it.
+
+Everything here builds on public surface: `EventSerializer.Deserialize` (which runs upcasters) and
+`Evolver<TState>.Evolve(TState, IEvent)`. Upcasting is unaffected: events are upcast before they
+are sorted.
+
+## Commands
+
+A temporal load is an extension on `CommandPipeline`, built on the existing `LoadUnder` hook:
+
+```csharp
+var timelines = sp.GetRequiredKeyedService<Timelines>("payroll");
+
+store.Handle(new RaiseSalary(employeeId, 10_300m, effective: jan1))
+    .LoadAsOf(timelines, cmd => Employee.Boundary(cmd.EmployeeId), new EmployeeEvolver())
+    .Decide((cmd, timeline) => Employee.Decide(cmd, timeline.At(cmd.Effective)))
+    .Commit(ct);
+```
+
+**The DCB check stays positional, unchanged.** A correction dated last year, appended today, is a
+new fact as far as concurrency is concerned: anything matching the boundary written after the
+loaded position conflicts, whatever its valid time. This is why the extension needs nothing from
+the append path.
+
+**A command always loads everything known; `KnownAt` cuts are for reads only.** A decision
+committed under a boundary must have seen every fact in it. A load that deliberately ignored newer
+facts, then committed at the position it read, would have the DCB check bless exactly the stale
+decision it exists to prevent. So `LoadAsOf` takes no `KnownAt`, and future-dated events are in the
+timeline it hands over.
+
+The decider gets the **timeline**, not a state. Should a retroactive command be decided on the
+state at its valid date, or on today's state? Pierrain: most of their use cases decide on the state
+at the valid date (which shares belonged to the fund *then*), and some are plain facts from the
+outside world that should be recorded without running a decision at all. That's domain policy;
+the timeline lets the decider choose with `At(...)` or `Final`.
+
+## Projections
+
+This is the part that changes most, and the reason the opt-in is per module.
+
+**Applying one event at a time breaks.** An incremental projection folds each event onto the
+stored state. A late-arriving correction valid from January has to land *before* everything valid
+from February onwards, which the stored state has already absorbed. Folding it on top produces
+a state that never existed on either axis.
+
+**Future-dated events never fire.** If a projection stores "the current salary", nothing appends an
+event on the morning the raise takes effect, so the column silently keeps the old value forever.
+
+A timeline projection solves both by storing the timeline and choosing the point at read time:
+
+```csharp
+public static readonly TimelineProjectionDeclaration<SalaryState> Declaration =
+    DeclareTimelineProjection.For<SalaryState>(nameof(SalaryTimelineProjection))
+        .Collection("salary_timelines")
+        .Key<SalaryRaised>(e => e.EmployeeId.ToString())
+        .Key<EmployeeHired>(e => e.EmployeeId.ToString())
+        .Boundary(id => DcbQuery.For("employee", id))
+        .Evolver(new SalaryEvolver())
+        .Build();
+
+// registered like any projection:
+m.AddTimelineProjection(SalaryTimelineProjection.Declaration, ctx => ...state store factory...);
+
+// read:
+var timeline = await reader.GetAsync<SalaryState>("salary_timelines", employeeId, ct);
+var today    = timeline.At(timeProvider.GetUtcNow());
+var march1   = timeline.At(march1);
+```
+
+For each event, the control loop resolves the key, **re-reads that key's boundary** and re-folds it
+into a `Timeline<TState>`, stored as one JSONB document through the existing `IStateStore`. The cost
+is proportional to the boundary, not the log, and DCB boundaries are short by design. This is the
+planetgeek projector (sort, then project) run per entity.
+
+Why re-fold rather than patch the stored timeline:
+
+- It's correct by construction: the stored document is a pure function of the boundary, so it
+  can't drift.
+- Rebuilds (`.WithRebuilds()`), redelivery and dead-letter retries need nothing new. Re-folding
+  twice gives the same document.
+- A timeline document stores *valid* history. *Known-at* questions ("what did this projection say
+  on June 1st") are answered by `Timelines.ReadAsync` against the log with a `KnownAt` cut,
+  not by keeping old projection versions.
+
+Querying "every employee whose salary on March 1st exceeded X" across documents needs the phases
+as rows (`key, valid_from, valid_to, state`) with an index, so SQL can do the range search. That's
+an EF projection the application writes from the same timeline (`AddEfProjection` with one row per
+phase, deleted and re-inserted per key). The proposal doesn't ship a second storage shape until
+someone needs it.
+
+Plain incremental projections remain valid on a bi-temporal module for anything that is honestly
+about transaction time: audit feeds, "corrections recorded this week", counters of what was
+entered.
+
+## Reactors
+
+**Reactors run when we learn something, not when it becomes true.** A correction dated last year
+triggers reactors today, in position order, as every event does. That's the correct default for
+audit, messaging and the outbox: the message says *we now know*.
+
+A helper on the envelope lets a reactor tell the two apart:
+
+```csharp
+if (envelope.IsRetroactive(@event))   // ValidFrom < CreatedAt
+    await payroll.RecalculateFrom(@event.ValidFrom);
+```
+
+**Acting on the day a future-dated event takes effect is scheduling, and it's out of scope.**
+Pierrain modelled it as "command scheduled for D" events picked up by a scheduler. An application
+that needs it runs a timer (Quartz, Hangfire, a hosted service) that issues a command on the
+effective date. Alberto does not grow a clock-driven trigger.
+
+## Testing
+
+The specification DSLs grow one context verb each, at the stage where it's legal:
+
+```csharp
+Spec.For(new SalaryEvolver())
+    .Given(hired, raisedFromJan1RecordedMar1)
+    .KnownAt(KnownAt.Position(2))            // before the correction was recorded
+    .At(feb1)
+    .ThenState(s => s.Salary == 10_000m);
+
+TimelineProjectionSpec.For(SalaryTimelineProjection.Declaration)
+    .Given(hired, raisedFromJan1RecordedMar1)
+    .ThenPhases(p => p.Count == 2);
+```
+
+`Given` events need a transaction time to be testable on that axis. The spec stamps
+`ProjectionSpec.Epoch` plus the position, as it does today, and a `RecordedAt(t)` modifier on a
+given event overrides it.
+
+## Package shape
+
+`Alberto.Bitemporal`, packable, AOT-compatible, depends on `Alberto` and `Alberto.Commands`.
+Testing verbs go into `Alberto.Testing`, behind the same types.
+
+What it needs from core: nothing new. Every seam already exists:
+
+| Need | Existing seam |
+|---|---|
+| Per-module opt-in | `AlbertoModuleBuilder.Configure` / `Register` (as `WithRebuilds`) |
+| Read a boundary | `IEventStore.StreamAsync(DcbQuery, ...)` |
+| Deserialize with upcasting | `EventSerializer.Deserialize` |
+| Fold with the user's evolver | `Evolver<TState>.Evolve(TState, IEvent)` |
+| Temporal command load | `CommandPipeline.LoadUnder` |
+| Store a timeline document | `IStateStore<TState>` |
+
+If writing it turns up a seam that's missing, that's a finding for the review, not a licence to
+reach into internals.
+
+## Edges
+
+- **Sharded modules.** Positions are per database. A `KnownAt.Position` is only meaningful within
+  one shard; cross-shard "known at" uses `KnownAt.Time`.
+- **Cross-tenant aggregates** on a tenant-enabled module behave as any projection does:
+  the timeline document lives under `TenantScope.CrossTenant`.
+- **Deletes and rejections.** A timeline must be able to say *nonexistent* and *rejected* for a
+  span (planetgeek's `NonExistent` / `Rejected` phases). The evolver models that in `TState`
+  (`Status = Deleted`); the timeline doesn't invent lifecycle states of its own.
+- **Corrections that invalidate later decisions.** A retroactive fact can make a decision taken
+  afterwards illegal in hindsight: a raise backdated past a termination. Alberto doesn't re-run
+  later decisions. Detecting the contradiction is a reactor (`IsRetroactive`) or a decider rule,
+  and resolving it is a new event. Pierrain points at this as the open research problem.
+
+## Tri-temporal: decision time
+
+"Tri-temporal" names two different things, and only one of them is a third axis.
+
+- **Evaluation time** (Giannoudis, *Tritemporal Event Sourcing*, the model behind Payroll Engine):
+  "from which point in time do we observe". It is not stored on events; the caller supplies it,
+  and the resolver keeps events with transaction time `<= E`. That is exactly the `KnownAt` cut
+  above. The article's real lesson is about discipline, not data: the cut must be an explicit input
+  that travels with every derived result, response and cache key, never an implicit "now".
+  `KnownAt` already is that input.
+- **Decision time** (Nascimento and Eich, 1995) *is* stored on events, and is the rest of this
+  section.
+
+The temporal-database literature has a third axis: **decision time**, when someone *decided* or
+*observed* the fact, as distinct from when the store recorded it (Nascimento and Eich, 1995). Decision
+time is never after transaction time, and it is not tied to valid time in either direction. On
+March 3rd HR decides that a raise applies from January 1st, and the system records it on March 10th.
+
+Where it shows up for real:
+
+- **Offline-first clients.** A device decides at 09:00, syncs at 17:00. The decision time is the
+  device's; the transaction time is the server's.
+- **Late feeds.** A partner's file reports facts decided days before it arrives.
+- **Approvals.** A decision taken in a meeting, typed in the next week.
+
+It changes one thing in this design: which timestamp the "known at" cut and the tie-break use.
+
+```csharp
+public interface IDecisionTime { DateTimeOffset DecidedAt { get; } }   // on the event, like IValidTime
+
+KnownAt.Decided(june1)   // a third cut: on DecidedAt, not on position
+```
+
+- **Cut.** `KnownAt.Decided(t)` keeps events with `DecidedAt <= t` (falling back to `CreatedAt`).
+  *"What had been decided by June 1st"*, as opposed to *"what had reached the system by June 1st"*.
+- **Tie-break.** Two events valid from the same instant: today the later *position* wins. With
+  decision time, should the later *decision* win, even when it was synced first? For an offline
+  device that synced late, yes; for a corrected typo, position is right. That's a per-module
+  choice (`.WithBitemporal(b => b.TieBreakByDecisionTime())`), defaulting to position.
+- **The DCB check stays positional.** A decision made offline against stale state still conflicts
+  if the boundary moved since the device last read it. Whether to re-decide against the new state
+  (a rebase) is `RetryOnConflict` plus a decider that can tolerate it, not a temporal concern.
+
+So tri-temporal costs one interface, one cut and one optional tie-break rule on top of the
+bi-temporal fold. That's cheap enough that the first cut should leave room for it (`KnownAt` as
+a closed set of cuts that can grow, and the tie-break as a policy rather than hard-coded), and
+cheap enough not to build it until a module needs it.
+
+## Later
+
+Not part of the first cut; each waits for a concrete need:
+
+- **Valid time in metadata**, stamped in `AlbertoStore.AppendAsync` (the one place commands become
+  `IEventToPersist`), plus a Postgres expression index. Only if SQL must sort or filter by valid time
+  without deserializing.
+- **A phase-rows storage shape** for timeline projections, for range queries across entities.
+- **Valid-time ranges on events** (`ValidTo`) for facts that apply to a bounded period rather than
+  until superseded.
+
+## Open questions
+
+1. *(Settled)* There is no `Timeline.Current`: the caller passes the instant to `At`, as an
+   explicit input, never an implicit clock read.
+2. *(Settled)* `LoadAsOf` hands the decider the timeline.
+3. Should a module that opts in reject events lacking `IValidTime` for selected types (an explicit
+   allow-list), or is "defaults to `CreatedAt`" always acceptable?
+
+## Sources
+
+- Thomas Pierrain, [As Time Goes By… (a Bi-temporal Event Sourcing story)](https://www.youtube.com/watch?v=xzekp1RuZbM), DDD Europe 2018. The three
+  modes, the *viewpoint* date, scheduled commands, forward-only filtering.
+- Urs Enzler, [Our experience with bi-temporal event sourcing](https://www.planetgeek.ch/2023/12/04/our-experience-with-bi-temporal-event-sourcing/), 2023. Eight years in production; timelines
+  as phases; event kinds beyond CRUD; mixed uni- and bi-temporal events.
+- Urs Enzler, [Event sourcing: the not-so-simple bi-temporal basics](https://www.planetgeek.ch/2026/06/02/event-sourcing-the-not-so-simple-bi-temporal-basics), 2026. Sort by effective then
+  application time, then project; mixed granularity.
+- Łukasz Reszke, [Fixing the past and dealing with the future using bi-temporal EventSourcing](https://blog.arkency.com/fixing-the-past-and-dealing-with-the-future-using-bi-temporal-eventsourcing/),
+  Arkency, 2022. `valid_at` on the event, explicit tie-breaking on record time.
+- Giannoudis, [Tritemporal Event Sourcing: The Missing Time Axis in Your Event Store](https://dev.to/giannoudis/tritemporal-event-sourcing-the-missing-time-axis-in-your-event-store-5e24)
+  ([reference implementation](https://github.com/Giannoudis/tritemporal-event-sourcing-example)).
+  Evaluation time as an explicit knowledge cut; payroll worked examples.
+- Mathias Verraes, [Multi-temporal Events](https://verraes.net/2022/03/multi-temporal-events/).
+  Domain-named timestamps in the payload; never insert an event at its occurrence point.
+- Wikipedia, [Temporal database](https://en.wikipedia.org/wiki/Temporal_database) and
+  [Decision time](https://wikipedia.com/wiki/Decision_time). Tri-temporal models; decision time
+  precedes transaction time.
+- Martin Fowler, [Bitemporal History](https://martinfowler.com/articles/bitemporal-history.html). The two axes; record history stays append-only
+  while actual history is revised.
