@@ -83,7 +83,9 @@ public static class Timeline
         ArgumentNullException.ThrowIfNull(evolver);
         ArgumentNullException.ThrowIfNull(events);
 
+        // A union value stands for its case, so its case's times count, as when read from the store.
         var facts = events
+            .Select(@event => EventUnion.Unwrap(@event))
             .Select((@event, i) => new Timelines.Fact(
                 @event is IValidTime valid ? valid.ValidFrom : recordedAt,
                 BitemporalOptions.DecidedAt(@event, recordedAt),
