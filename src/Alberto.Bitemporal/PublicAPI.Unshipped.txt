@@ -1,0 +1,102 @@
+#nullable enable
+Alberto.Bitemporal.BitemporalModuleBuilderExtensions
+Alberto.Bitemporal.BitemporalOptions
+Alberto.Bitemporal.BitemporalOptions.BitemporalOptions() -> void
+Alberto.Bitemporal.BitemporalOptions.TieBreakByDecisionTime() -> Alberto.Bitemporal.BitemporalOptions!
+Alberto.Bitemporal.BitemporalOptions.TieBreaksByDecisionTime.get -> bool
+Alberto.Bitemporal.BitemporalPipelineExtensions
+Alberto.Bitemporal.DeclareTimelineProjection
+Alberto.Bitemporal.IDecisionTime
+Alberto.Bitemporal.IDecisionTime.DecidedAt.get -> System.DateTimeOffset
+Alberto.Bitemporal.IValidTime
+Alberto.Bitemporal.IValidTime.ValidFrom.get -> System.DateTimeOffset
+Alberto.Bitemporal.KnownAt
+Alberto.Bitemporal.KnownAt.Equals(Alberto.Bitemporal.KnownAt other) -> bool
+Alberto.Bitemporal.KnownAt.KnownAt() -> void
+Alberto.Bitemporal.KnownAt.ThroughDecision.get -> System.DateTimeOffset?
+Alberto.Bitemporal.KnownAt.ThroughPosition.get -> long?
+Alberto.Bitemporal.KnownAt.ThroughTime.get -> System.DateTimeOffset?
+Alberto.Bitemporal.Phase<TState>
+Alberto.Bitemporal.Phase<TState>.<Clone>$() -> Alberto.Bitemporal.Phase<TState>!
+Alberto.Bitemporal.Phase<TState>.Deconstruct(out System.DateTimeOffset ValidFrom, out System.DateTimeOffset? ValidTo, out TState State) -> void
+Alberto.Bitemporal.Phase<TState>.Equals(Alberto.Bitemporal.Phase<TState>? other) -> bool
+Alberto.Bitemporal.Phase<TState>.Phase(System.DateTimeOffset ValidFrom, System.DateTimeOffset? ValidTo, TState State) -> void
+Alberto.Bitemporal.Phase<TState>.State.get -> TState
+Alberto.Bitemporal.Phase<TState>.State.init -> void
+Alberto.Bitemporal.Phase<TState>.ValidFrom.get -> System.DateTimeOffset
+Alberto.Bitemporal.Phase<TState>.ValidFrom.init -> void
+Alberto.Bitemporal.Phase<TState>.ValidTo.get -> System.DateTimeOffset?
+Alberto.Bitemporal.Phase<TState>.ValidTo.init -> void
+Alberto.Bitemporal.Timeline
+Alberto.Bitemporal.Timeline<TState>
+Alberto.Bitemporal.Timeline<TState>.At(System.DateTimeOffset validAt) -> TState
+Alberto.Bitemporal.Timeline<TState>.Final.get -> TState
+Alberto.Bitemporal.Timeline<TState>.Initial.get -> TState
+Alberto.Bitemporal.Timeline<TState>.Phases.get -> System.Collections.Generic.IReadOnlyList<Alberto.Bitemporal.Phase<TState>!>!
+Alberto.Bitemporal.TimelineDocument<TState>
+Alberto.Bitemporal.TimelineDocument<TState>.Facts.get -> System.Collections.Generic.List<Alberto.Bitemporal.TimelineFact!>!
+Alberto.Bitemporal.TimelineDocument<TState>.Facts.set -> void
+Alberto.Bitemporal.TimelineDocument<TState>.Phases.get -> System.Collections.Generic.List<Alberto.Bitemporal.Phase<TState>!>!
+Alberto.Bitemporal.TimelineDocument<TState>.Phases.set -> void
+Alberto.Bitemporal.TimelineDocument<TState>.TimelineDocument() -> void
+Alberto.Bitemporal.TimelineDocument<TState>.ToTimeline() -> Alberto.Bitemporal.Timeline<TState>!
+Alberto.Bitemporal.TimelineDocumentStoreExtensions
+Alberto.Bitemporal.TimelineFact
+Alberto.Bitemporal.TimelineFact.<Clone>$() -> Alberto.Bitemporal.TimelineFact!
+Alberto.Bitemporal.TimelineFact.Data.get -> string!
+Alberto.Bitemporal.TimelineFact.Data.init -> void
+Alberto.Bitemporal.TimelineFact.Deconstruct(out long Position, out System.DateTimeOffset ValidFrom, out System.DateTimeOffset RecordedAt, out string! EventType, out int Version, out string! Data) -> void
+Alberto.Bitemporal.TimelineFact.Equals(Alberto.Bitemporal.TimelineFact? other) -> bool
+Alberto.Bitemporal.TimelineFact.EventType.get -> string!
+Alberto.Bitemporal.TimelineFact.EventType.init -> void
+Alberto.Bitemporal.TimelineFact.Position.get -> long
+Alberto.Bitemporal.TimelineFact.Position.init -> void
+Alberto.Bitemporal.TimelineFact.RecordedAt.get -> System.DateTimeOffset
+Alberto.Bitemporal.TimelineFact.RecordedAt.init -> void
+Alberto.Bitemporal.TimelineFact.TimelineFact(long Position, System.DateTimeOffset ValidFrom, System.DateTimeOffset RecordedAt, string! EventType, int Version, string! Data) -> void
+Alberto.Bitemporal.TimelineFact.ValidFrom.get -> System.DateTimeOffset
+Alberto.Bitemporal.TimelineFact.ValidFrom.init -> void
+Alberto.Bitemporal.TimelineFact.Version.get -> int
+Alberto.Bitemporal.TimelineFact.Version.init -> void
+Alberto.Bitemporal.TimelineProjectionBuilder<TState>
+Alberto.Bitemporal.TimelineProjectionBuilder<TState>.Build() -> Alberto.Bitemporal.TimelineProjectionDeclaration<TState>!
+Alberto.Bitemporal.TimelineProjectionBuilder<TState>.Collection(string! name) -> Alberto.Bitemporal.TimelineProjectionBuilder<TState>!
+Alberto.Bitemporal.TimelineProjectionBuilder<TState>.Evolver(Alberto.Evolver<TState>! evolver) -> Alberto.Bitemporal.TimelineProjectionBuilder<TState>!
+Alberto.Bitemporal.TimelineProjectionBuilder<TState>.On<TEvent>(System.Func<TEvent, string?>! key) -> Alberto.Bitemporal.TimelineProjectionBuilder<TState>!
+Alberto.Bitemporal.TimelineProjectionDeclaration<TState>
+Alberto.Bitemporal.TimelineProjectionDeclaration<TState>.ProcessorId.get -> string!
+Alberto.Bitemporal.TimelineProjectionDeclaration<TState>.ToProjection(Alberto.EventSerializer! serializer, Alberto.Bitemporal.BitemporalOptions? options = null) -> Alberto.Projections.ProjectionDeclaration<Alberto.Bitemporal.TimelineDocument<TState>!>!
+Alberto.Bitemporal.TimelineProjectionModuleBuilderExtensions
+Alberto.Bitemporal.Timelines
+Alberto.Bitemporal.Timelines.ReadAsync<TState>(Alberto.DcbQuery! boundary, Alberto.Evolver<TState>! evolver, Alberto.Bitemporal.KnownAt knownAt = default(Alberto.Bitemporal.KnownAt), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Alberto.Bitemporal.Timeline<TState>!>!
+Alberto.Bitemporal.Timelines.Timelines(Alberto.IEventStore! eventStore, Alberto.EventSerializer! serializer, Alberto.Bitemporal.BitemporalOptions? options = null) -> void
+Alberto.Bitemporal.ValidTimeExtensions
+override Alberto.Bitemporal.KnownAt.GetHashCode() -> int
+override Alberto.Bitemporal.Phase<TState>.Equals(object? obj) -> bool
+override Alberto.Bitemporal.Phase<TState>.GetHashCode() -> int
+override Alberto.Bitemporal.Phase<TState>.ToString() -> string!
+override Alberto.Bitemporal.TimelineFact.Equals(object? obj) -> bool
+override Alberto.Bitemporal.TimelineFact.GetHashCode() -> int
+override Alberto.Bitemporal.TimelineFact.ToString() -> string!
+static Alberto.Bitemporal.BitemporalModuleBuilderExtensions.WithBitemporal(this Alberto.AlbertoModuleBuilder! builder, System.Action<Alberto.Bitemporal.BitemporalOptions!>? configure = null) -> Alberto.AlbertoModuleBuilder!
+static Alberto.Bitemporal.BitemporalPipelineExtensions.LoadAsOf<TCommand, TState>(this Alberto.Commands.CommandPipeline<TCommand> pipeline, Alberto.Bitemporal.Timelines! timelines, Alberto.DcbQuery! boundary, Alberto.Evolver<TState>! evolver) -> Alberto.Commands.BoundPipeline<TCommand, Alberto.Bitemporal.Timeline<TState>!>
+static Alberto.Bitemporal.BitemporalPipelineExtensions.LoadAsOf<TCommand, TState>(this Alberto.Commands.CommandPipeline<TCommand> pipeline, Alberto.Bitemporal.Timelines! timelines, System.Func<TCommand, Alberto.DcbQuery!>! boundary, Alberto.Evolver<TState>! evolver) -> Alberto.Commands.BoundPipeline<TCommand, Alberto.Bitemporal.Timeline<TState>!>
+static Alberto.Bitemporal.DeclareTimelineProjection.For<TState>(string! processorId) -> Alberto.Bitemporal.TimelineProjectionBuilder<TState>!
+static Alberto.Bitemporal.KnownAt.Decided(System.DateTimeOffset decidedAt) -> Alberto.Bitemporal.KnownAt
+static Alberto.Bitemporal.KnownAt.Everything.get -> Alberto.Bitemporal.KnownAt
+static Alberto.Bitemporal.KnownAt.Position(long position) -> Alberto.Bitemporal.KnownAt
+static Alberto.Bitemporal.KnownAt.Time(System.DateTimeOffset recordedAt) -> Alberto.Bitemporal.KnownAt
+static Alberto.Bitemporal.KnownAt.operator !=(Alberto.Bitemporal.KnownAt left, Alberto.Bitemporal.KnownAt right) -> bool
+static Alberto.Bitemporal.KnownAt.operator ==(Alberto.Bitemporal.KnownAt left, Alberto.Bitemporal.KnownAt right) -> bool
+static Alberto.Bitemporal.Phase<TState>.operator !=(Alberto.Bitemporal.Phase<TState>? left, Alberto.Bitemporal.Phase<TState>? right) -> bool
+static Alberto.Bitemporal.Phase<TState>.operator ==(Alberto.Bitemporal.Phase<TState>? left, Alberto.Bitemporal.Phase<TState>? right) -> bool
+static Alberto.Bitemporal.Timeline.Of<TState>(Alberto.Evolver<TState>! evolver, System.DateTimeOffset recordedAt, Alberto.Bitemporal.BitemporalOptions? options, params Alberto.IEvent![]! events) -> Alberto.Bitemporal.Timeline<TState>!
+static Alberto.Bitemporal.Timeline.Of<TState>(Alberto.Evolver<TState>! evolver, System.DateTimeOffset recordedAt, params Alberto.IEvent![]! events) -> Alberto.Bitemporal.Timeline<TState>!
+static Alberto.Bitemporal.TimelineDocumentStoreExtensions.LoadTimelineAsync<TState>(this Alberto.Projections.IStateStore<Alberto.Bitemporal.TimelineDocument<TState>!>! store, string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Alberto.Bitemporal.Timeline<TState>!>!
+static Alberto.Bitemporal.TimelineFact.operator !=(Alberto.Bitemporal.TimelineFact? left, Alberto.Bitemporal.TimelineFact? right) -> bool
+static Alberto.Bitemporal.TimelineFact.operator ==(Alberto.Bitemporal.TimelineFact? left, Alberto.Bitemporal.TimelineFact? right) -> bool
+static Alberto.Bitemporal.TimelineProjectionModuleBuilderExtensions.AddTimelineProjection<TState>(this Alberto.AlbertoModuleBuilder! builder, Alberto.Bitemporal.TimelineProjectionDeclaration<TState>! declaration, System.Func<Alberto.Projections.ProjectionStoreContext, System.Func<string?, Alberto.Projections.IStateStore<Alberto.Bitemporal.TimelineDocument<TState>!>!>!>! stateStoreFactory) -> Alberto.AlbertoModuleBuilder!
+static Alberto.Bitemporal.ValidTimeExtensions.IsFutureDated(this Alberto.Bitemporal.IValidTime! fact, System.DateTimeOffset recordedAt) -> bool
+static Alberto.Bitemporal.ValidTimeExtensions.IsRetroactive(this Alberto.Bitemporal.IValidTime! fact, System.DateTimeOffset recordedAt) -> bool
+~override Alberto.Bitemporal.KnownAt.Equals(object obj) -> bool
+~override Alberto.Bitemporal.KnownAt.ToString() -> string
