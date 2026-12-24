@@ -25,10 +25,6 @@ namespace Alberto.Testing.Xunit;
 /// dictionary or the same PostgreSQL data source).
 /// </para>
 /// <para>
-/// Facts are limited to <c>useProcessorLeaseFencing = true</c> (the processor-lease path
-/// used by the control loop). Tenant-lease fencing has no conformance contract here.
-/// </para>
-/// <para>
 /// <b>Guard 2 (checkpoint-row fence-token check)</b>: even when the lease check (guard 1)
 /// passes, a conforming fenced checkpoint store must also reject a write when the checkpoint
 /// row already carries a <em>higher</em> fence token — defence in depth against a superseded
@@ -97,8 +93,7 @@ public abstract class FencedCheckpointStoreSpecification
         string processorId, long position, long fenceToken);
 
     // -------------------------------------------------------------------------
-    // Helper: fenced write with processor-lease fencing enabled.
-    // All spec facts use useProcessorLeaseFencing: true.
+    // Helper: fenced write.
     // -------------------------------------------------------------------------
 
     private static Task<bool> FencedSave(
@@ -111,7 +106,7 @@ public abstract class FencedCheckpointStoreSpecification
         CancellationToken cancellationToken = default) =>
         store.SaveIfLeaseHeldAsync(
             processorId, position, consumerId, replicaId, fenceToken,
-            useProcessorLeaseFencing: true, cancellationToken);
+            cancellationToken);
 
     // =========================================================================
     // Processor-lease fencing facts

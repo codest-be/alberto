@@ -142,24 +142,14 @@ internal sealed class InMemoryFencedCheckpointStore : IFencedCheckpointStore, IC
     // IFencedCheckpointStore
     // -------------------------------------------------------------------------
 
-    /// <exception cref="NotSupportedException">
-    /// Thrown when <paramref name="useProcessorLeaseFencing"/> is <see langword="false"/>.
-    /// Tenant-lease fencing has no in-memory tenant-lease infrastructure to check against.
-    /// </exception>
     public Task<bool> SaveIfLeaseHeldAsync(
         string processorId,
         long position,
         string consumerId,
         string replicaId,
         long fenceToken,
-        bool useProcessorLeaseFencing = false,
         CancellationToken cancellationToken = default)
     {
-        if (!useProcessorLeaseFencing)
-            throw new NotSupportedException(
-                $"{nameof(InMemoryFencedCheckpointStore)} does not support tenant-lease fencing " +
-                $"(useProcessorLeaseFencing = false). Pass true, or use the PostgreSQL implementation.");
-
         lock (_lock)
         {
             // Guard 1 — lease check

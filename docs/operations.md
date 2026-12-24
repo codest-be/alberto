@@ -4,7 +4,7 @@ Running Alberto in production comes down to four questions:
 
 1. **Is anything falling behind?** Checkpoint lag.
 2. **Is anything stuck?** Dead letters.
-3. **Who is doing the work?** Processor and tenant leases.
+3. **Who is doing the work?** Processor leases.
 4. **How do I intervene?** The operator interfaces.
 
 Alberto ships no operator tool and no admin API. Every intervention is a call on an interface
@@ -57,10 +57,10 @@ SELECT processor_id, count(*), min(global_position), min(next_retry_at)
 FROM orders.alberto_dead_letter_events
 GROUP BY processor_id;
 
--- Tenant leases: who holds what, until when
-SELECT tenant_id, consumer_id, replica_id, expires_at
-FROM orders.alberto_tenant_leases
-ORDER BY tenant_id;
+-- Processor leases: who holds what, until when
+SELECT processor_id, consumer_id, replica_id, expires_at, fence_token
+FROM orders.alberto_processor_leases
+ORDER BY processor_id;
 ```
 
 **A module with a custom schema is queried in that schema.** Pointing the queries at `public` on a
@@ -315,18 +315,22 @@ advanced (`IFencedCheckpointStore.SaveIfLeaseHeldAsync`).
 Enabling leases is required, not optional, if you run more than one replica **and** use
 rebuilds; two replicas would otherwise replay into the same shadow version.
 
-Multi-tenant deployments have a second layer: tenants are distributed across replicas by a
-consistent hash ring, each claimed by a lease in `alberto_tenant_leases`. See
-[multi-tenancy.md](multi-tenancy.md#tenant-leases).
+Multi-tenant modules use the same processor leases: a replica that holds a processor handles
+every tenant's events for it. There is no per-tenant split; see
+[multi-tenancy.md](multi-tenancy.md#replicas-and-tenants).
 
-A crashed replica's tenant leases expire after `LeaseDuration` (60 s by default) and are picked up
-by the survivors. To force reacquisition sooner, delete the rows; the application reacquires on
-its next poll:
+A crashed replica's leases expire after `LeaseDuration` (60 s by default) and are picked up by the
+survivors. To hand them over sooner, delete that replica's rows once you know it has stopped; a
+survivor takes them on its next scan:
 
 ```sql
-DELETE FROM orders.alberto_tenant_leases;                               -- every lease
-DELETE FROM orders.alberto_tenant_leases WHERE consumer_id = 'worker-3'; -- one consumer's
+DELETE FROM orders.alberto_processor_leases WHERE replica_id = 'worker-3';
 ```
+
+**Never delete a live replica's lease.** Its loop keeps dispatching the batch in hand until its
+next renewal notices the loss, while another replica already processes the same events. Fencing
+rejects the old replica's checkpoint write, but whatever its handlers did in the meantime (a
+reactor's email, an HTTP call) happens twice. To clear every lease, stop every replica first.
 
 ## Telemetry
 
@@ -511,7 +515,7 @@ Each module owns its schema. Two modules in one database are two schemas, migrat
 | Events processed twice | The checkpoint's `updated_at` and your deploy log | A rewind or a renamed processor id. Make the handler idempotent |
 | Messages not delivered | `alberto_outbox_entries` status and `claim_expires_at` | Live claim → wait; expired claim → relay recovers it automatically |
 | Conflicts spiking | `alberto.concurrency.conflicts` | A boundary is too wide: narrow the query |
-| One tenant is stalled | `alberto_tenant_leases` for that tenant | Stale lease → delete it, or wait out `LeaseDuration` |
+| One tenant's read model is stale, the rest are fine | `alberto_dead_letter_events` filtered on that `tenant_id` | Its events failed and were parked: fix the handler, `MarkForRetryAsync` |
 | One tenant errors, the rest are fine | `ITenantShardMap.ResolveAsync(<tenant>)`, then that shard | Sharded module. The fault is in one database, not the module |
 | Health check reports `Degraded` | Its `data` payload names the unreachable shards | One shard down; the others keep serving. Do not pull the instance out |
 | Restored from a backup | The head vs. each checkpoint | A checkpoint ahead of the log head skips events silently. See [Backup and recovery](backup-and-recovery.md) |

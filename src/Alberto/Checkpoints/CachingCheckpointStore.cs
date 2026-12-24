@@ -12,7 +12,6 @@ namespace Alberto.Checkpoints;
 /// </summary>
 /// <param name="ConsumerId">The consumer (module) identity.</param>
 /// <param name="ReplicaId">This replica's identity.</param>
-/// <param name="UseProcessorLeaseFencing">Fence against processor leases rather than tenant leases.</param>
 /// <param name="FenceTokenProvider">
 /// Returns the fence token of the lease this replica currently holds for a processor, or 0 when
 /// it holds none. Resolved per flush rather than captured once, because a replica that loses and
@@ -21,7 +20,6 @@ namespace Alberto.Checkpoints;
 internal record FencingContext(
     string ConsumerId,
     string ReplicaId,
-    bool UseProcessorLeaseFencing = false,
     Func<string, long>? FenceTokenProvider = null);
 
 /// <summary>
@@ -641,7 +639,7 @@ internal sealed class CachingCheckpointStore : ICheckpointStore, IFencableCheckp
             {
                 var leaseHeld = await fenced.SaveIfLeaseHeldAsync(
                     write.ProcessorId, write.Position, fencing.ConsumerId, fencing.ReplicaId,
-                    write.FenceToken, fencing.UseProcessorLeaseFencing, cancellationToken);
+                    write.FenceToken, cancellationToken);
                 outcomes[write.ProcessorId] = new(leaseHeld ? CheckpointWriteResult.Written : CheckpointWriteResult.Fenced);
             }
             else

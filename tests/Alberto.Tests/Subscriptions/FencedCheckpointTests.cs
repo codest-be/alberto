@@ -74,7 +74,7 @@ public class FencedCheckpointTests
 
         public async Task<bool> SaveIfLeaseHeldAsync(
             string processorId, long position, string consumerId, string replicaId,
-            long fenceToken, bool useProcessorLeaseFencing = false, CancellationToken cancellationToken = default)
+            long fenceToken, CancellationToken cancellationToken = default)
         {
             await SaveAsync(processorId, position, cancellationToken);
             return true;

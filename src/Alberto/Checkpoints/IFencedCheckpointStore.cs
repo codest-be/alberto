@@ -16,8 +16,7 @@ public interface IFencedCheckpointStore : ICheckpointStore
     /// <remarks>
     /// <para>
     /// <b>Guard 1 — Lease check</b>: the lease table must show an active (non-expired) lease held
-    /// by <paramref name="replicaId"/> with <paramref name="fenceToken"/> as the current generation
-    /// (when <paramref name="useProcessorLeaseFencing"/> is <see langword="true"/>).
+    /// by <paramref name="replicaId"/> with <paramref name="fenceToken"/> as the current generation.
     /// A false return from this guard means the caller has lost the lease and must stop processing.
     /// </para>
     /// <para>
@@ -53,15 +52,7 @@ public interface IFencedCheckpointStore : ICheckpointStore
     /// <param name="fenceToken">
     /// The <see cref="IProcessorLease.FenceToken"/> of the lease the caller believes it holds.
     /// The write is rejected unless this is the generation that currently owns the processor and
-    /// no later generation has already written to the checkpoint row. Ignored when
-    /// <paramref name="useProcessorLeaseFencing"/> is <see langword="false"/>: tenant leases have
-    /// no single owner per processor and therefore no generation token to present.
-    /// </param>
-    /// <param name="useProcessorLeaseFencing">
-    /// When <see langword="true"/>, validates against the processor-lease table
-    /// (<c>alberto_processor_leases</c>) using Guard 1 and Guard 2.
-    /// When <see langword="false"/>, validates against the tenant-lease table
-    /// (<c>alberto_tenant_leases</c>); <paramref name="fenceToken"/> is ignored.
+    /// no later generation has already written to the checkpoint row.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -75,7 +66,6 @@ public interface IFencedCheckpointStore : ICheckpointStore
         string consumerId,
         string replicaId,
         long fenceToken,
-        bool useProcessorLeaseFencing = false,
         CancellationToken cancellationToken = default);
 }
 
