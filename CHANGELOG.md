@@ -17,6 +17,39 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.20.0] - 2026-12-08
+
+Operators can now work dead letters one at a time: retry a single letter, or dismiss one so it
+stays on record but is never retried. A minor because it adds API. Two Postgres migrations, both
+an added column (`014`, `015`), which run on startup as usual.
+
+### Added
+
+- `IDeadLetterStore.MarkLetterForRetryAsync(processorId, eventId)` marks one letter for retry instead of every letter of the processor, and returns `false` when the letter is gone (the retry loop already completed it). It never recreates a letter (#317)
+- `IDeadLetterStore.DismissLetterAsync(processorId, eventId)` and `DismissAsync(processorId)` dismiss letters without deleting them. A dismissed letter stays visible through `GetAsync` with its new `DeadLetterEntry.DismissedAt`, is never claimed for retry, automatic or manual, and keeps its dismissal when the same event fails again. `MarkLetterForRetryAsync` undoes it; the processor-wide `MarkForRetryAsync` leaves dismissed letters alone. Dismissing does not stop a retry already in flight: if that retry succeeds the letter is removed, if it fails the letter stays dismissed (#317)
+- `DeadLetterStoreSpecification` and `ClaimableDeadLetterStoreSpecification` in `Alberto.Testing.Xunit` gain facts for all of the above (#317, #319)
+
+### Changed
+
+- The three new methods are default interface methods that throw `NotSupportedException`, so a dead-letter store of your own still compiles. If it runs the conformance specifications, the new facts fail until you implement them
+
+### Fixed
+
+- Marking a dead letter for retry while the retry loop holds a claim on it no longer gets lost when that retry fails. Abandoning a failed retry used to clear the retry request unconditionally; it now keeps a request made after the claim, so the letter is claimed again on the next poll. Applies to `MarkForRetryAsync` and `MarkLetterForRetryAsync` alike (#319)
+
+---
+
+## [0.19.1] - 2026-12-07
+
+One fix for host shutdown. Upgrade if you stop a host from two places at once, as a
+`WebApplicationFactory` test of a minimal-hosting app does. No migrations, no API changes.
+
+### Fixed
+
+- Stopping a host from two callers at once no longer fails with a `NullReferenceException` from `DeadLetterDueGate.DisposeAsync`, once per module on Postgres. A minimal-hosting app under `WebApplicationFactory` is stopped by its own `app.Run()` and by the factory together, and both reached the dead-letter gate's dispose; the second one disposed a token source the first had already cleared. The gate now stops once and every caller waits for that stop, and the control loops and the lease group read their token source and timers once, so stopping and disposing are safe in every state and from concurrent callers. With leases on, every concurrent stopper still waits for the lease timers before the leases are released (#314)
+
+---
+
 ## [0.19.0] - 2026-12-02
 
 C# union types work as events and as handler types on .NET 11. A minor with one break, which only
@@ -1263,7 +1296,9 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/codest-be/alberto/compare/v0.19.1...v0.20.0
+[0.19.1]: https://github.com/codest-be/alberto/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/codest-be/alberto/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/codest-be/alberto/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/codest-be/alberto/compare/v0.16.1...v0.17.0

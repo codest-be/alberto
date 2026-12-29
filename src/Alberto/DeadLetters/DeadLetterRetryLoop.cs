@@ -90,11 +90,12 @@ internal sealed class DeadLetterRetryLoop(
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (_cts is not null)
+        var cts = Volatile.Read(ref _cts);
+        if (cts is not null)
         {
             try
             {
-                _cts.Cancel();
+                cts.Cancel();
             }
             catch (ObjectDisposedException) { }
 
