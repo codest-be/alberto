@@ -26,6 +26,7 @@ internal sealed class PostgresTenantEventStoreBackend(
     private readonly bool _enableStableHeadBarrier = enableStableHeadBarrier;
     // Raw schema string used to build the per-tenant advisory-lock key.
     private readonly string? _schemaName = schema;
+    private readonly AppendGroups _appends = new(dataSource, new SchemaQualifier(schema));
 
     public async Task<IReadOnlyCollection<IEventEnvelope>> ReadForTenant(
         string tenantId,
@@ -100,7 +101,7 @@ internal sealed class PostgresTenantEventStoreBackend(
         CancellationToken cancellationToken = default)
         => AppendForTenant(tenantId, events, dcbQuery, expectedPosition, inTransaction: null, cancellationToken);
 
-    public async Task<IReadOnlyCollection<IEventEnvelope>> AppendForTenant(
+    public Task<IReadOnlyCollection<IEventEnvelope>> AppendForTenant(
         string tenantId,
         IEnumerable<IEventToPersist> events,
         DcbQuery? dcbQuery,
@@ -108,18 +109,17 @@ internal sealed class PostgresTenantEventStoreBackend(
         Func<IReadOnlyList<IEventEnvelope>, AppendTransaction, CancellationToken, Task>? inTransaction,
         CancellationToken cancellationToken = default)
     {
-        var eventsList = events.ToList();
-        if (eventsList.Count == 0)
-            return [];
+        var request = new AppendRequest(tenantId, events.ToList(), dcbQuery, expectedPosition);
+        if (request.Events.Count == 0)
+            return Task.FromResult<IReadOnlyCollection<IEventEnvelope>>([]);
 
         // #1 Write-skew fix: per-tenant granularity is sufficient because DCB queries
         // are tenant-scoped — appends to different tenants can never conflict — so
         // cross-tenant append concurrency is preserved. Released on commit/rollback.
         var lockKey = $"alberto-append:{_schemaName ?? ""}:{tenantId}";
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        return await PostgresBackendHelpers.AppendCoreAsync(
-            connection, _schema, lockKey,
-            tenantId, eventsList, dcbQuery, expectedPosition, cancellationToken, inTransaction);
+        return inTransaction is null
+            ? _appends.AppendAsync(lockKey, request, cancellationToken)
+            : _appends.AppendAloneAsync(lockKey, request, inTransaction, cancellationToken);
     }
 
     public async Task<long> GetLastPositionForTenant(
