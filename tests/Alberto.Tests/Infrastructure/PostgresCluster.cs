@@ -120,6 +120,9 @@ public sealed class PostgresCluster : IAsyncLifetime
     private static PostgreSqlContainer NewContainer() =>
         new PostgreSqlBuilder("postgres:16-alpine")
             .WithCommand("-c", $"max_connections={MaxConnections}")
+            // In memory: a run writes over a gigabyte of throwaway databases, and a CI disk that
+            // cannot keep up stalls connections past their 15 s timeout.
+            .WithTmpfsMount("/var/lib/postgresql/data")
             .Build();
 
     /// <remarks>
