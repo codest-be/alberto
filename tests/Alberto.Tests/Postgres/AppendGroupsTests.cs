@@ -106,7 +106,10 @@ public sealed class AppendGroupsTests(SingleTenantPostgresFixture fixture)
 
     private static EventToPersist Event(EventTag tag, Guid? id = null) => new()
     {
-        Id = id ?? Guid.CreateVersion7(), EventType = new EventType("grouped"), Tags = [tag], EventData = "{}",
+        Id = id ?? Guid.CreateVersion7(),
+        EventType = new EventType("grouped"),
+        Tags = [tag],
+        EventData = "{}",
     };
 
     private Task<IReadOnlyCollection<IEventEnvelope>> Append(

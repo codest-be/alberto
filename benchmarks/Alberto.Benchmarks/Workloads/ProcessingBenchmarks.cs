@@ -57,7 +57,9 @@ public class CatchUpBenchmarks
         // The pool settings a module registered with .WithPostgres() gets.
         _dataSource = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(connectionString)
         {
-            MaxPoolSize = 20, MaxAutoPrepare = 50, AutoPrepareMinUsages = 5,
+            MaxPoolSize = 20,
+            MaxAutoPrepare = 50,
+            AutoPrepareMinUsages = 5,
         }.ConnectionString);
 
         IEventStoreHeadBackend headBackend;
@@ -175,7 +177,9 @@ public class BoundaryLoadBenchmarks
         var connectionString = await database.CreateFreshDatabaseAsync(nameof(BoundaryLoadBenchmarks), singleTenant: true);
         _dataSource = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(connectionString)
         {
-            MaxPoolSize = 20, MaxAutoPrepare = 50, AutoPrepareMinUsages = 5,
+            MaxPoolSize = 20,
+            MaxAutoPrepare = 50,
+            AutoPrepareMinUsages = 5,
         }.ConnectionString);
         _backend = new PostgresEventStoreBackend(_dataSource);
 
