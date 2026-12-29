@@ -19,14 +19,30 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ## [0.21.0] - 2026-12-29
 
-### Fixed
+Fixes a conflict that multi-tenant modules could miss, and removes what was left of tenant leases. A
+minor because both change the API's behaviour. One Postgres migration (`016`, multi-tenant stores
+only), which drops two unused tables and a function and runs on startup as usual.
 
-- TelemetryRegistrationTests is flaky when other tests append in parallel (#331)
-- GetLastPositionAsync can hide a conflict between two appends of the same tenant (#329)
+### Breaking changes
+
+- `IEventStore.GetLastPositionAsync` returns the current tenant's own last position on a multi-tenant module, or 0 when that tenant has no events. It used to return the last position across all tenants (#329)
+  - Using it as the expected position of an append: nothing to change, this is the case that is now correct.
+  - Using it as the end of the whole log from inside a tenant's request: call it without a tenant context. To wait for a projection, use `ProjectionCatchUp`, which is unchanged.
+- `IFencedCheckpointStore.SaveIfLeaseHeldAsync`, and `PostgresCheckpointStore`'s implementation, no longer take `useProcessorLeaseFencing`. Every write is fenced on the processor lease (#333)
+  - Remove the argument. A call that passed `true` behaves as before. A call that passed `false` or left it out was checked against a table nothing writes and always returned `false`; it now checks the processor lease.
+  - Your own `IFencedCheckpointStore` drops the parameter from its signature.
 
 ### Changed
 
-- Remove what is left of tenant leases: docs, dead fencing path, unused tables (#333)
+- Migration `016_DropTenantLeases` drops `alberto_tenant_leases`, `alberto_tenant_assignments` and `alberto_save_checkpoint_if_lease_held` from multi-tenant stores. Alberto never wrote to either table. If you have monitoring queries on them, use `alberto_processor_leases` (#333)
+- The documentation no longer describes tenant leases. Work is divided between replicas per processor, so tenants share a processor's throughput; see [docs/multi-tenancy.md](docs/multi-tenancy.md#replicas-and-tenants) (#333)
+- On `net10.0`, the `Microsoft.Extensions.*`, `System.Text.Json` and EF Core dependencies move from 10.0.15 to 10.0.16
+- `Alberto` and `Alberto.Telemetry` depend on OpenTelemetry 1.22.0, and `Alberto.Testing.Xunit` on xUnit v3 4.0.4
+- The position-feed facts in `EventStoreBackendSpecification` (`Alberto.Testing.Xunit`) start from an event they append, so they also hold for a tenant-scoped backend (#329)
+
+### Fixed
+
+- Two appends of the same tenant no longer both succeed when they should conflict. If another tenant committed in between, `GetLastPositionAsync` could return a position past an event the first append still had in flight, and using it as the expected position hid that event from the conflict check. Affects multi-tenant modules that pass the position themselves, through `AppendAsync`, `Commit(query, expectedPosition, ...)` or `LoadUnder`. The `Load(...)` pipeline was not affected (#329)
 
 ---
 
