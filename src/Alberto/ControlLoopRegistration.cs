@@ -195,7 +195,6 @@ internal static class ControlLoopRegistration
                 fencable.SetFencingContext(
                     new FencingContext(
                         moduleKey, replicaId,
-                        UseProcessorLeaseFencing: true,
                         FenceTokenProvider: processorId => leaseGroup?.GetFenceToken(processorId) ?? 0));
 
                 // Subscribed BEFORE the group is constructed so the variable is captured by

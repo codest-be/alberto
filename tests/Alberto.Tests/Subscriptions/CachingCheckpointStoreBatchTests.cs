@@ -15,7 +15,7 @@ public class CachingCheckpointStoreBatchTests
     private static CachingCheckpointStore Create(BatchStore inner) =>
         new(inner, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
 
-    private static FencingContext Leased => new("consumer-1", "replica-1", UseProcessorLeaseFencing: true, _ => 7);
+    private static FencingContext Leased => new("consumer-1", "replica-1", _ => 7);
 
     [Fact]
     public async Task LeasedSave_AfterFirstWrite_IsOneRoundTrip_WithTheFloorAndFenceToken()
