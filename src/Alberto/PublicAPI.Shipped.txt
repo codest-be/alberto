@@ -38,7 +38,7 @@ Alberto.Checkpoints.ICheckpointStore.ResetAsync(string! processorId, System.Thre
 Alberto.Checkpoints.ICheckpointStore.RewindAsync(string! processorId, long position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.Checkpoints.ICheckpointStore.SaveAsync(string! processorId, long position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.Checkpoints.IFencedCheckpointStore
-Alberto.Checkpoints.IFencedCheckpointStore.SaveIfLeaseHeldAsync(string! processorId, long position, string! consumerId, string! replicaId, long fenceToken, bool useProcessorLeaseFencing = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Alberto.Checkpoints.IFencedCheckpointStore.SaveIfLeaseHeldAsync(string! processorId, long position, string! consumerId, string! replicaId, long fenceToken, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Alberto.CompositionMode
 Alberto.CompositionMode.Intersect = 0 -> Alberto.CompositionMode
 Alberto.CompositionMode.Union = 1 -> Alberto.CompositionMode
