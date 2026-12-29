@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Reflection;
 using Alberto;
@@ -19,6 +20,22 @@ namespace Alberto.Tests.Configuration;
 [Collection(OtelTracingCollection.Name)]
 public class TelemetryRegistrationTests
 {
+    // The Alberto ActivitySource is process-wide, so appends from tests in other classes running in
+    // parallel are exported into these lists too, from other threads. A plain List<Activity>
+    // throws "Collection was modified" when enumerated meanwhile; Snapshot() copies under the lock.
+    private sealed class SyncActivityList : Collection<Activity>
+    {
+        protected override void InsertItem(int index, Activity item)
+        {
+            lock (this) base.InsertItem(index, item);
+        }
+
+        public Activity[] Snapshot()
+        {
+            lock (this) return [.. this];
+        }
+    }
+
     private static AlbertoModuleDefinition Resolve(IServiceCollection services) =>
         services.BuildServiceProvider()
             .GetRequiredService<IOptionsMonitor<AlbertoModuleDefinition>>()
@@ -56,7 +73,7 @@ public class TelemetryRegistrationTests
     [Fact]
     public async Task Alberto_activities_are_collected_without_calling_AddAlbertoInstrumentation()
     {
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
 
         var services = new ServiceCollection();
         services.AddAlberto("orders", module => module.WithInMemory().WithTelemetry());
@@ -74,7 +91,7 @@ public class TelemetryRegistrationTests
 
         tracerProvider.ForceFlush();
 
-        Assert.Single(exported, a => a.OperationName == "test-span");
+        Assert.Single(exported.Snapshot(), a => a.OperationName == "test-span");
     }
 
     // ── Finding 1 ──────────────────────────────────────────────────────────
@@ -82,7 +99,7 @@ public class TelemetryRegistrationTests
     [Fact]
     public async Task TelemetryEnabled_false_suppresses_Alberto_append_activities()
     {
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -119,13 +136,13 @@ public class TelemetryRegistrationTests
         tracerProvider.ForceFlush();
 
         // Telemetry:Enabled = false must suppress Alberto append activities
-        Assert.DoesNotContain(exported, a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
+        Assert.DoesNotContain(exported.Snapshot(), a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
     }
 
     [Fact]
     public async Task TelemetryEnabled_true_produces_Alberto_append_activity()
     {
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
 
         var services = new ServiceCollection();
         services.AddAlberto("orders", module => module.WithInMemory().WithTelemetry());
@@ -138,6 +155,9 @@ public class TelemetryRegistrationTests
         provider.GetRequiredService<IEnumerable<IHostedService>>();
 
         var eventStore = provider.GetRequiredKeyedService<IEventStore>("orders");
+        // Only this trace: appends from tests running in parallel are exported too.
+        using var root = new Activity("test-root").Start();
+        root.ActivityTraceFlags = ActivityTraceFlags.Recorded;
         await eventStore.AppendAsync(
             [new EventToPersist
             {
@@ -150,7 +170,7 @@ public class TelemetryRegistrationTests
         tracerProvider.ForceFlush();
 
         // Telemetry:Enabled = true (default) must produce exactly one Alberto append activity
-        Assert.Single(exported, a => a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
+        Assert.Single(exported.Snapshot(), a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
     }
 
     // ── Finding 2 ──────────────────────────────────────────────────────────
@@ -160,7 +180,7 @@ public class TelemetryRegistrationTests
     {
         // Proves that calling AddSource(AlbertoMetrics.Name) from two modules does not
         // duplicate telemetry: one append on one module → exactly one Alberto.Append activity.
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
 
         var services = new ServiceCollection();
         services.AddAlberto("mod_a", module => module.WithInMemory().WithTelemetry());
@@ -192,7 +212,7 @@ public class TelemetryRegistrationTests
 
         // one append on one module must produce exactly one Alberto.Append activity, not one per
         // WithTelemetry() call
-        Assert.Equal(1, exported.Count(a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName)));
+        Assert.Equal(1, exported.Snapshot().Count(a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName)));
     }
 
     // ── Finding I3 ─────────────────────────────────────────────────────────
@@ -224,7 +244,7 @@ public class TelemetryRegistrationTests
     {
         // AddAlbertoInstrumentation() is retained for manual TracerProvider wiring.
         // When called alongside WithTelemetry(), it must not double-register the source.
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
 
         var services = new ServiceCollection();
         services.AddAlberto("orders", module => module.WithInMemory().WithTelemetry());
@@ -243,7 +263,7 @@ public class TelemetryRegistrationTests
         tracerProvider.ForceFlush();
 
         // AddAlbertoInstrumentation() plus WithTelemetry() must not double-register the source
-        Assert.Equal(1, exported.Count(a => a.OperationName == "i3-idempotency-span"));
+        Assert.Equal(1, exported.Snapshot().Count(a => a.OperationName == "i3-idempotency-span"));
     }
 
     [Fact]
@@ -251,7 +271,7 @@ public class TelemetryRegistrationTests
     {
         // Proves Alberto does not clobber an app's own AddOpenTelemetry() setup
         // that was registered before AddAlberto().
-        var exported = new List<Activity>();
+        var exported = new SyncActivityList();
         using var appSource = new ActivitySource("MyApp");
 
         var services = new ServiceCollection();
@@ -271,7 +291,9 @@ public class TelemetryRegistrationTests
         using var appActivity = appSource.StartActivity("my-app-span");
         appActivity?.Stop();
 
-        // Alberto append activity
+        // Alberto append activity (own trace only: parallel tests' appends are exported too)
+        using var root = new Activity("test-root").Start();
+        root.ActivityTraceFlags = ActivityTraceFlags.Recorded;
         var eventStore = provider.GetRequiredKeyedService<IEventStore>("orders");
         await eventStore.AppendAsync(
             [new EventToPersist
@@ -285,8 +307,8 @@ public class TelemetryRegistrationTests
         tracerProvider.ForceFlush();
 
         // the app's own OTel source must still be collected after AddAlberto
-        Assert.Single(exported, a => a.OperationName == "my-app-span");
+        Assert.Single(exported.Snapshot(), a => a.OperationName == "my-app-span");
         // Alberto's append activity must also be collected
-        Assert.Single(exported, a => a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
+        Assert.Single(exported.Snapshot(), a => a.TraceId == root.TraceId && a.OperationName.StartsWith(AlbertoMetrics.AppendActivityName));
     }
 }
