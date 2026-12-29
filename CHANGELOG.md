@@ -19,8 +19,9 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ## [0.21.0] - 2026-12-29
 
-Fixes a conflict that multi-tenant modules could miss, and removes what was left of tenant leases. A
-minor because both change the API's behaviour. One Postgres migration (`016`, multi-tenant stores
+Fixes a conflict that multi-tenant modules could miss and an `afterCommit` that could be lost, and
+removes what was left of tenant leases. A minor because these change the API's behaviour. If you use
+`afterCommit`, check that your callback can safely run twice. One Postgres migration (`016`, multi-tenant stores
 only), which drops two unused tables and a function and runs on startup as usual.
 
 ### Breaking changes
@@ -31,6 +32,13 @@ only), which drops two unused tables and a function and runs on startup as usual
 - `IFencedCheckpointStore.SaveIfLeaseHeldAsync`, and `PostgresCheckpointStore`'s implementation, no longer take `useProcessorLeaseFencing`. Every write is fenced on the processor lease (#333)
   - Remove the argument. A call that passed `true` behaves as before. A call that passed `false` or left it out was checked against a table nothing writes and always returned `false`; it now checks the processor lease.
   - Your own `IFencedCheckpointStore` drops the parameter from its signature.
+- An EF projection's `afterCommit` callback is now at-least-once, so it can run more than once for the same event (#336)
+  - Make the callback idempotent. It runs again after a failed callback or a crash before the checkpoint was saved.
+  - It also runs again when you rewind the projection's checkpoint with `RewindAsync` or `ResetAsync`. For a silent replay, use a projection rebuild, which never runs it.
+
+### Added
+
+- `AddEfProjection<TEntity, TDbContext, THandler>(declaration, on => on.On<TEvent>(...))` in `Alberto.EntityFramework` gives `afterCommit` typed handlers, the same ones as `React<THandler>`. Registering an event the projection does not handle throws at startup. The callback that receives the raw batch stays (#336)
 
 ### Changed
 
@@ -42,6 +50,7 @@ only), which drops two unused tables and a function and runs on startup as usual
 
 ### Fixed
 
+- An EF projection's `afterCommit` is no longer lost when the callback fails, or the process stops, after the projection committed but before its checkpoint was saved. The redelivered events were skipped as already processed, and the callback with them (#336)
 - Two appends of the same tenant no longer both succeed when they should conflict. If another tenant committed in between, `GetLastPositionAsync` could return a position past an event the first append still had in flight, and using it as the expected position hid that event from the conflict check. Affects multi-tenant modules that pass the position themselves, through `AppendAsync`, `Commit(query, expectedPosition, ...)` or `LoadUnder`. The `Load(...)` pipeline was not affected (#329)
 
 ---
