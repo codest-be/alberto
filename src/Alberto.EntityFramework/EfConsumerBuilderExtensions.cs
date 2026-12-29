@@ -5,6 +5,7 @@ using Alberto.Projections;
 using Alberto.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Alberto.EntityFramework;
 
@@ -181,6 +182,112 @@ public static class EfConsumerBuilderExtensions
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(afterCommit);
 
+        return AddWithAfterCommit<TEntity, TDbContext>(builder, declaration, (sp, _) => afterCommit(sp), documentIds);
+    }
+
+    /// <summary>
+    /// Registers an async projection processor and calls <typeparamref name="THandler"/> with the
+    /// typed event after the projection has committed it, so the handler can read the row the
+    /// event wrote.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The handler is called once per event, in log order, after the whole batch is committed. It
+    /// is <b>at-least-once</b> and fires on <b>live processing only</b>, exactly as the overload
+    /// taking a raw callback. Use that one to handle a batch as a whole.
+    /// </para>
+    /// <para>
+    /// It is part of the projection's own processing, with no processor id, checkpoint or lease of
+    /// its own: while a failing handler is retried the projection waits. Use
+    /// <see cref="AlbertoModuleBuilderExtensions.React{THandler}"/> when it must not.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TEntity">The projection entity type.</typeparam>
+    /// <typeparam name="TDbContext">The EF DbContext containing the entity DbSet.</typeparam>
+    /// <typeparam name="THandler">The handler class. Registered as scoped if not already registered, and resolved from a fresh scope per event.</typeparam>
+    /// <param name="builder">The module builder.</param>
+    /// <param name="declaration">The projection declaration.</param>
+    /// <param name="afterCommit">
+    /// Registers the event types with <see cref="ReactorBuilder{THandler}.On{TEvent}(Func{THandler, TEvent, CancellationToken, Task})"/>.
+    /// At least one, each type once, and only types the projection handles.
+    /// </param>
+    /// <param name="documentIds">
+    /// Required on a module that declared <c>.WithTenancy()</c> — see
+    /// <see cref="EfDocumentIdUniqueness"/>. Ignored on a single-tenant module.
+    /// </param>
+    /// <returns>The module builder for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// No event type is registered, or one the projection does not handle, which would never be called.
+    /// </exception>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple overloads with optional parameters",
+        Justification = "See the matching suppression on the ProjectionMode overload. This one also " +
+                        "differs in its number of type parameters.")]
+    public static AlbertoModuleBuilder AddEfProjection<TEntity, TDbContext, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+        this AlbertoModuleBuilder builder,
+        ProjectionDeclaration<TEntity> declaration,
+        Action<ReactorBuilder<THandler>> afterCommit,
+        EfDocumentIdUniqueness documentIds = EfDocumentIdUniqueness.NotDeclared)
+        where TEntity : class, IProjectionEntity, new()
+        where TDbContext : DbContext
+        where THandler : class
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(afterCommit);
+
+        var on = new ReactorBuilder<THandler>();
+        afterCommit(on);
+        var handlers = on.Handlers;
+
+        if (handlers.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"The afterCommit of projection '{declaration.ProcessorId}' handles no event types. " +
+                "Register at least one with On<TEvent>(...).");
+        }
+
+        var neverCalled = handlers.Keys.Where(id => !declaration.HandledEventTypes.Contains(id)).Order(StringComparer.Ordinal).ToList();
+        if (neverCalled.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The afterCommit of projection '{declaration.ProcessorId}' handles [{string.Join(", ", neverCalled)}], " +
+                "which the projection itself does not handle, so it would never be called. Move it to the " +
+                "projection that handles the event, or use React<THandler>(...).");
+        }
+
+        builder.Register(context => context.Services.TryAddScoped<THandler>());
+
+        return AddWithAfterCommit<TEntity, TDbContext>(builder, declaration, (sp, moduleKey) =>
+        {
+            var dispatcher = new MultiTypeReactor<THandler>(
+                declaration.ProcessorId,
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                handlers,
+                serializer: sp.GetKeyedService<EventSerializer>(moduleKey));
+
+            return async (events, cancellationToken) =>
+            {
+                foreach (var evt in events)
+                    await dispatcher.ProcessEventAsync(evt, cancellationToken);
+            };
+        }, documentIds);
+    }
+
+    /// <param name="builder">The module builder.</param>
+    /// <param name="declaration">The projection declaration.</param>
+    /// <param name="afterCommit">
+    /// Also receives the key of the module being built, which on a sharded module is the shard's
+    /// and not <see cref="AlbertoModuleBuilder.ModuleKey"/>.
+    /// </param>
+    /// <param name="documentIds">See <see cref="EfDocumentIdUniqueness"/>.</param>
+    private static AlbertoModuleBuilder AddWithAfterCommit<TEntity, TDbContext>(
+        AlbertoModuleBuilder builder,
+        ProjectionDeclaration<TEntity> declaration,
+        Func<IServiceProvider, string, Func<IReadOnlyList<IEventEnvelope>, CancellationToken, Task>> afterCommit,
+        EfDocumentIdUniqueness documentIds)
+        where TEntity : class, IProjectionEntity, new()
+        where TDbContext : DbContext
+    {
         // Same separator / reserved-word guard as the first overload and the core AddProjection path.
         AlbertoModuleBuilderExtensions.ValidateProcessorIdArg(declaration.ProcessorId, builder.ModuleKey);
 
@@ -202,7 +309,7 @@ public static class EfConsumerBuilderExtensions
                 var serializer = sp.GetKeyedService<EventSerializer>(moduleKey);
                 return new DeclaredAsyncProjection<TEntity>(declaration,
                     _ => new EfStateStore<TEntity, TDbContext>(contextFactory, version),
-                    afterCommit: afterCommit(sp),
+                    afterCommit: afterCommit(sp, moduleKey),
                     serializer: serializer);
             });
             context.Services.AddKeyedSingleton<IProjectionStateClearer>(moduleKey, (sp, _) =>

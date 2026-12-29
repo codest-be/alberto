@@ -244,23 +244,35 @@ one `SaveChanges`.
 
 ### Reacting after the commit
 
-An overload takes an `afterCommit` factory. It resolves its dependencies once at startup and
-returns a callback run after each successful `SaveChanges`, receiving only the events the
-projection actually handled:
+Name a handler class and the events it should hear about. It is called with the typed event once the
+projection has committed it, so it can read the row that event wrote:
 
 ```csharp
-.AddEfProjection<OrderSummaryEntity, OrdersDbContext>(
+.AddEfProjection<OrderSummaryEntity, OrdersDbContext, OrderChanges>(
     OrderSummaryEfProjection.Declaration,
-    afterCommit: sp =>
-    {
-        var notifier = sp.GetRequiredService<IOrderNotifier>();
-        return (events, cancellationToken) => notifier.PublishAsync(events, cancellationToken);
-    })
+    afterCommit: on => on
+        .On<OrderPlaced>((h, e, ct) => h.Tell(e.OrderId, ct))
+        .On<OrderShipped>((h, e, ct) => h.Tell(e.OrderId, ct)))
 ```
 
-**It is at-least-once.** If the callback throws, or the process stops before the checkpoint is
+The `On` handlers are the same as those of [`React<T>`](reactors-and-outbox.md#one-reactor-for-several-event-types):
+`OrderChanges` is registered as scoped for you, resolved from a fresh scope per event, and there is an
+overload that also passes the `ReactorContext`. Registering an event the projection does not handle
+throws at startup, because it would never be called.
+
+The handler runs once per event. To handle a batch as a whole, use the overload whose `afterCommit`
+is a factory, `sp => (events, cancellationToken) => ...`. It receives the raw envelopes of every event
+the projection handled.
+
+**It is at-least-once.** If the handler throws, or the process stops before the checkpoint is
 saved, the events are delivered again and it runs again, even though the projection has
-nothing left to write. An operator rewind runs it again too. So make it idempotent.
+nothing left to write. An operator rewind runs it again too. So make it idempotent. It runs as part
+of the projection's own processing: while it is retried the projection waits, and one that keeps
+failing dead-letters its event like any other handler failure. When the side effect must not hold the
+projection back, use a [reactor](reactors-and-outbox.md#pushing-changes-to-a-graphql-subscription)
+instead.
+
+A new projection starts at the beginning of the log, so its handler sees the whole history once.
 
 **It fires on live processing only, never during a rebuild replay.** A rebuild replays the entire
 log into a shadow version that no reader can see yet, so firing the callback there would re-emit
