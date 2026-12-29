@@ -49,7 +49,7 @@ Alberto.Postgres.PostgresCheckpointStore.PostgresCheckpointStore(Npgsql.NpgsqlDa
 Alberto.Postgres.PostgresCheckpointStore.ResetAsync(string! processorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.Postgres.PostgresCheckpointStore.RewindAsync(string! processorId, long position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Alberto.Postgres.PostgresCheckpointStore.SaveAsync(string! processorId, long position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Alberto.Postgres.PostgresCheckpointStore.SaveIfLeaseHeldAsync(string! processorId, long position, string! consumerId, string! replicaId, long fenceToken, bool useProcessorLeaseFencing = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Alberto.Postgres.PostgresCheckpointStore.SaveIfLeaseHeldAsync(string! processorId, long position, string! consumerId, string! replicaId, long fenceToken, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Alberto.Postgres.PostgresMigrator
 Alberto.Postgres.PostgresOptions
 Alberto.Postgres.PostgresOptions.<Clone>$() -> Alberto.Postgres.PostgresOptions!
