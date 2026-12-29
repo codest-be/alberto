@@ -5,8 +5,9 @@ namespace Alberto.Tests.Postgres;
 
 /// <summary>
 /// The types-AND-tags conflict checks of <c>alberto_append_events_v4</c> (any tag) and
-/// <c>_v6</c> (all tags), as rewritten by migration 009 to drive from the tag index bounded by
-/// the expected position (codest-be/alberto#266). Each test uses fresh tags, so the shared
+/// <c>_v6</c> (all tags), bounded by the expected position since migration 009
+/// (codest-be/alberto#266), and the all-tags check they share with <c>_v3</c>, which drives from
+/// the rarest tag since 017. Each test uses fresh tags, so the shared
 /// fixture database cannot leak into the result.
 /// </summary>
 public abstract class IntersectConflictCheckSpecification
@@ -123,6 +124,41 @@ public abstract class IntersectConflictCheckSpecification
 
         await AssertConflictAt(DcbQuery.ByAllTags(order, region).WithTypes(Match), 0, appended.Single().GlobalPosition);
     }
+
+    // ── _v3: all tags, no type axis (types OR all tags) ─────────────────────
+
+    [Fact]
+    public async Task AllTagsOnly_reports_the_lowest_event_carrying_every_tag()
+    {
+        var order = Fresh("icc-order");
+        var region = Fresh("icc-region");
+
+        var before = await Append(Match, order, region);
+        await Append(Match, order);
+        await Append(Match, region);
+        var lowest = await Append(Other, region, order);
+        await Append(Match, order, region);
+
+        await AssertConflictAt(DcbQuery.ByAllTags(order, region), before, lowest);
+        Assert.Single(await AppendChecked(DcbQuery.ByAllTags(order, region), lowest + 1));
+    }
+
+    /// <summary>
+    /// DcbQuery keeps a tag listed twice. The check counted distinct tags against the length of
+    /// the list, so such a boundary never conflicted at all.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AllTags_with_a_tag_listed_twice_still_conflicts(bool withType)
+    {
+        var order = Fresh("icc-order");
+        var conflict = await Append(Match, order);
+
+        var query = DcbQuery.ByAllTags(order).WithTags(order);
+        Assert.Equal(2, query.Tags.Count);
+        await AssertConflictAt(withType ? query.WithTypes(Match) : query, conflict - 1, conflict);
+    }
 }
 
 [Trait("Category", "Integration")]
@@ -138,6 +174,30 @@ public sealed class SingleTenantIntersectConflictCheckTests(SingleTenantPostgres
     protected override Task<IReadOnlyCollection<IEventEnvelope>> AppendChecked(DcbQuery query, long expectedPosition) =>
         _backend.AppendAsync([Event("icc-match", query.Tags.ToArray())], query, expectedPosition,
             TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// A replica on a build before 011 calls these and reads whole rows by column name. They run
+    /// over the lean family now, so they must still return every written row, in input order.
+    /// </summary>
+    [Theory]
+    [InlineData("alberto_append_events_v3")]
+    [InlineData("alberto_append_events_v4")]
+    [InlineData("alberto_append_events_v6")]
+    public async Task The_full_row_functions_return_what_they_wrote_in_input_order(string function)
+    {
+        await using var cmd = fixture.DataSource.CreateCommand($$$"""
+            SELECT global_position, event_type, event_tags, event_data->>'n'
+            FROM {{{function}}}('[{"event_type":"b","event_tags":["x","y"],"event_data":{"n":"1"}},
+                                {"event_type":"a","event_tags":[],"event_data":{"n":"2"}}]'::jsonb)
+            """);
+        await using var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var rows = new List<(long Position, string Type, int Tags, string N)>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+            rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetFieldValue<string[]>(2).Length, reader.GetString(3)));
+
+        Assert.Equal([("b", 2, "1"), ("a", 0, "2")], rows.Select(r => (r.Type, r.Tags, r.N)));
+        Assert.True(rows[0].Position < rows[1].Position);
+    }
 }
 
 [Trait("Category", "Integration")]

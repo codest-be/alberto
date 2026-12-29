@@ -49,8 +49,8 @@ internal static class PostgresBackendHelpers
     /// <para>
     /// The names returned carry a <c>_lean</c> suffix: migration 011's twins of the four above,
     /// returning only <c>global_position</c> and <c>created_at</c>. The unsuffixed originals
-    /// stay for replicas on earlier builds and share their conflict semantics, so a change to
-    /// the conflict checks belongs in both families until the originals are dropped.
+    /// stay for replicas on earlier builds. Since 017 the last three of them call their lean
+    /// twins, so only a change to the any-tag union check still belongs in both families.
     /// </para>
     /// </summary>
     internal static string ResolveAppendFunctionName(bool useAllTags, bool useIntersect)
