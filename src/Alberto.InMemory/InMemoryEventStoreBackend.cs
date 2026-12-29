@@ -453,6 +453,18 @@ internal sealed class InMemoryEventStoreBackend(TimeProvider timeProvider)
         }
     }
 
+    /// <summary>
+    /// One tenant's last position, or 0 when it has no events; mirrors
+    /// <c>PostgresTenantEventStoreBackend.GetLastPositionForTenant</c>.
+    /// </summary>
+    internal Task<long> GetLastPositionForTenant(string tenantId)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_events.FindLast(e => e.TenantId == tenantId)?.GlobalPosition ?? 0);
+        }
+    }
+
     public Task<IReadOnlyList<long>> GetPositionsAsync(
         long afterPosition, int windowSize, CancellationToken cancellationToken = default)
     {
