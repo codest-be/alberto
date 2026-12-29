@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace Alberto;
@@ -44,15 +45,33 @@ public readonly partial struct EventTag : IEquatable<EventTag>
     /// <summary>
     /// The concept name (e.g., "order", "customer", "venue").
     /// </summary>
-    public string Concept { get; }
+    public string Concept => _value is null ? null! : SharedConcept(_value.AsSpan(0, _conceptLength));
 
     /// <summary>
     /// The instance identifier (e.g., "123", "abc-456").
     /// </summary>
-    public string Id { get; }
+    public string Id => _value is null ? null! : _value[Math.Min(_conceptLength + 1, _value.Length)..];
 
-    // Cached string representations — computed once at construction, never reallocated on access.
+    // Only the full string is stored. Every event read carries tags and hardly any reader asks for
+    // their parts, so the parts are cut out on access rather than allocated for each row.
     private readonly string _value;
+    private readonly int _conceptLength;
+
+    // A store has a handful of concepts, and filtering an event's tags by concept is common, so
+    // reading one must not allocate. Bounded, because the concept is the application's to choose.
+    private const int MaxSharedConcepts = 1024;
+    private static readonly ConcurrentDictionary<string, string> SharedConcepts = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> SharedConceptLookup =
+        SharedConcepts.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    private static string SharedConcept(ReadOnlySpan<char> concept)
+    {
+        if (SharedConceptLookup.TryGetValue(concept, out var shared))
+            return shared;
+
+        var created = concept.ToString();
+        return SharedConcepts.Count < MaxSharedConcepts ? SharedConcepts.GetOrAdd(created, created) : created;
+    }
 
     /// <summary>
     /// The full tag as a string (e.g., "order:123").
@@ -88,9 +107,8 @@ public readonly partial struct EventTag : IEquatable<EventTag>
                 $"Id '{id}' contains invalid characters. Only letters, numbers, hyphens, and underscores are allowed.",
                 nameof(id));
 
-        Concept = concept;
-        Id = id;
         _value = string.Concat(concept, ":", id);
+        _conceptLength = concept.Length;
     }
 
     /// <summary>
@@ -117,15 +135,14 @@ public readonly partial struct EventTag : IEquatable<EventTag>
         => FromStorage(SchemaVersionConcept, version.ToString());
 
     /// <summary>
-    /// Private non-validating constructor. Callers MUST guarantee that concept and id
+    /// Private non-validating constructor. Callers MUST guarantee that both components
     /// are already valid (e.g., data read from the database, or split from a value that was
     /// already validated).
     /// </summary>
-    private EventTag(string concept, string id, string precomputedValue)
+    private EventTag(string value, int conceptLength)
     {
-        Concept = concept;
-        Id = id;
-        _value = precomputedValue;
+        _value = value;
+        _conceptLength = conceptLength;
     }
 
     /// <summary>
@@ -147,7 +164,7 @@ public readonly partial struct EventTag : IEquatable<EventTag>
     /// storage; they must not call it with user-supplied values.
     /// </remarks>
     internal static EventTag FromStorage(string concept, string id)
-        => new(concept, id, string.Concat(concept, ":", id));
+        => new(string.Concat(concept, ":", id), concept.Length);
 
     /// <summary>
     /// Creates an <see cref="EventTag"/> from a "concept:id" string that is already known
@@ -166,13 +183,7 @@ public readonly partial struct EventTag : IEquatable<EventTag>
         // Defensive fallback: if somehow the stored value has no colon, treat the whole
         // string as the concept with an empty-ish id so the struct isn't entirely broken.
         // Production DB rows always have the correct format, but we don't assert here.
-        if (colonIndex < 0)
-            return new EventTag(tag, string.Empty, tag);
-
-        return new EventTag(
-            tag[..colonIndex],
-            tag[(colonIndex + 1)..],
-            tag);
+        return new EventTag(tag, colonIndex < 0 ? tag.Length : colonIndex);
     }
 
     /// <summary>
@@ -223,17 +234,16 @@ public readonly partial struct EventTag : IEquatable<EventTag>
             return false;
 
         // Both components are already validated — use the non-validating constructor.
-        result = new EventTag(concept, id, tag);
+        result = new EventTag(tag, colonIndex);
         return true;
     }
 
     public bool Equals(EventTag other)
-        => string.Equals(Concept, other.Concept, StringComparison.Ordinal)
-           && string.Equals(Id, other.Id, StringComparison.Ordinal);
+        => string.Equals(_value, other._value, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is EventTag other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(Concept, Id);
+    public override int GetHashCode() => _value?.GetHashCode() ?? 0;
 
     public static bool operator ==(EventTag left, EventTag right) => left.Equals(right);
     public static bool operator !=(EventTag left, EventTag right) => !left.Equals(right);

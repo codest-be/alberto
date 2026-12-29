@@ -46,6 +46,27 @@ public abstract class PostgresStateStoreBatchTests(NpgsqlDataSource dataSource, 
     }
 
     [Fact]
+    public async Task AFailingDelete_UndoesTheUpsertsOfItsBatch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = Store();
+        await store.ApplyChangesAsync(new Dictionary<string, Doc> { ["doomed"] = new(1) }, [], ct);
+
+        var name = _type.Replace('-', '_');
+        await ExecuteAsync($"""
+            CREATE FUNCTION refuse_{name}() RETURNS trigger LANGUAGE plpgsql AS
+            $f$ BEGIN RAISE EXCEPTION 'delete refused'; END $f$;
+            CREATE TRIGGER refuse_{name} BEFORE DELETE ON alberto_projection_states
+            FOR EACH ROW WHEN (OLD.projection_type = '{_type}') EXECUTE FUNCTION refuse_{name}();
+            """, ct);
+
+        await Assert.ThrowsAsync<PostgresException>(() => store.ApplyChangesAsync(
+            new Dictionary<string, Doc> { ["new"] = new(2) }, ["doomed"], ct));
+
+        Assert.Equal(["doomed"], (await store.LoadManyAsync(["new", "doomed"], ct)).Keys);
+    }
+
+    [Fact]
     public async Task ListRecent_ReturnsTheVersionsRowsNewestFirst()
     {
         var ct = TestContext.Current.CancellationToken;

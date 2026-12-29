@@ -776,9 +776,6 @@ public sealed class MigrationUpgradeAndParityTests
         string[] appendFunctions =
         [
             "alberto_append_events",
-            "alberto_append_events_v3",
-            "alberto_append_events_v4",
-            "alberto_append_events_v6",
             "alberto_append_events_lean",
             "alberto_append_events_v3_lean",
             "alberto_append_events_v4_lean",
@@ -789,6 +786,13 @@ public sealed class MigrationUpgradeAndParityTests
         {
             Assert.True((await FunctionSourceContainsAsync(conn, function, "pg_notify")), $"migration 025 moves the events notification into {function}, so an append " +
                     "signals subscribers once when it finishes rather than once per event inserted");
+        }
+
+        // Since 017 these run over their lean twins, so a pg_notify of their own would be a second one.
+        foreach (var function in new[] { "alberto_append_events_v3", "alberto_append_events_v4", "alberto_append_events_v6" })
+        {
+            Assert.True(await FunctionSourceContainsAsync(conn, function, $"{function}_lean("), $"migration 017 makes {function} call its lean twin");
+            Assert.False(await FunctionSourceContainsAsync(conn, function, "pg_notify"), $"{function} would notify twice per append");
         }
     }
 

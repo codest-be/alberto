@@ -14,6 +14,8 @@ namespace Alberto;
 /// </remarks>
 internal static class EventVersionTag
 {
+    private const string Prefix = EventTag.SchemaVersionConcept + ":";
+
     /// <summary>
     /// Extracts the schema version from a collection of <see cref="EventTag"/> objects
     /// by scanning for the reserved <c>_version:N</c> concept.
@@ -28,9 +30,9 @@ internal static class EventVersionTag
     {
         foreach (var tag in tags)
         {
-            if (tag.Concept == EventTag.SchemaVersionConcept)
+            if (tag.Value?.StartsWith(Prefix, StringComparison.Ordinal) == true)
             {
-                if (int.TryParse(tag.Id, out var v) && v >= 1)
+                if (int.TryParse(tag.Value.AsSpan(Prefix.Length), out var v) && v >= 1)
                     return v;
                 // Malformed _version tag — treat as absent, fall through to default.
                 break;
@@ -51,12 +53,11 @@ internal static class EventVersionTag
     /// </remarks>
     internal static int ParseFromRawTags(string[] rawTags)
     {
-        var schemaPrefix = EventTag.SchemaVersionConcept + ":";
         foreach (var rawTag in rawTags)
         {
-            if (rawTag.StartsWith(schemaPrefix, StringComparison.Ordinal))
+            if (rawTag.StartsWith(Prefix, StringComparison.Ordinal))
             {
-                if (int.TryParse(rawTag.AsSpan(schemaPrefix.Length), out var v) && v >= 1)
+                if (int.TryParse(rawTag.AsSpan(Prefix.Length), out var v) && v >= 1)
                     return v;
                 // Malformed _version tag — treat as absent, fall through to default.
                 break;

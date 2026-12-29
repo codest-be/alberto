@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -49,8 +51,8 @@ internal static class PostgresBackendHelpers
     /// <para>
     /// The names returned carry a <c>_lean</c> suffix: migration 011's twins of the four above,
     /// returning only <c>global_position</c> and <c>created_at</c>. The unsuffixed originals
-    /// stay for replicas on earlier builds and share their conflict semantics, so a change to
-    /// the conflict checks belongs in both families until the originals are dropped.
+    /// stay for replicas on earlier builds. Since 017 the last three of them call their lean
+    /// twins, so only a change to the any-tag union check still belongs in both families.
     /// </para>
     /// </summary>
     internal static string ResolveAppendFunctionName(bool useAllTags, bool useIntersect)
@@ -208,57 +210,19 @@ internal static class PostgresBackendHelpers
     // ---------------------------------------------------------------------------
 
     /// <summary>
-    /// Full append path: acquires the advisory lock, builds and executes the append
-    /// SQL, and returns the resulting event envelopes.
+    /// Runs one or more appends in a single transaction under one append lock, and returns either
+    /// every request's envelopes or the request whose boundary conflicted. On a conflict, as on any
+    /// error, nothing was written. Callers other than <see cref="AppendGroups"/> do not need this.
     /// <para>
     /// <paramref name="lockKey"/> must be pre-computed by the caller — single-tenant
     /// uses <c>alberto-append:{schema}</c>; multi-tenant uses
     /// <c>alberto-append:{schema}:{tenantId}</c> so concurrent appends to different
-    /// tenants proceed in parallel.
+    /// tenants proceed in parallel. All of <paramref name="requests"/> must belong to it.
     /// </para>
     /// <para>
-    /// When <paramref name="tenantId"/> is non-null the call is in multi-tenant mode:
-    /// <c>@p_tenant_id</c> is added as the first SQL parameter and forwarded to
-    /// <see cref="ReadEvent"/> so the returned envelopes carry the correct tenant.
-    /// When <paramref name="tenantId"/> is null the single-tenant path is used.
+    /// When <see cref="AppendRequest.TenantId"/> is non-null, <c>@p_tenant_id</c> is added as the
+    /// first SQL parameter and stamped on the returned envelopes.
     /// </para>
-    /// </summary>
-    internal static async Task<IReadOnlyCollection<IEventEnvelope>> AppendCoreAsync(
-        NpgsqlConnection connection,
-        SchemaQualifier schema,
-        string lockKey,
-        string? tenantId,
-        List<IEventToPersist> eventsList,
-        DcbQuery? dcbQuery,
-        long? expectedPosition,
-        CancellationToken cancellationToken,
-        Func<IReadOnlyList<IEventEnvelope>, AppendTransaction, CancellationToken, Task>? inTransaction = null)
-    {
-        var useAllTagsFunction = dcbQuery?.RequiresAllTags == true;
-        var useIntersect = dcbQuery?.IntersectsTypesAndTags == true;
-
-        // Resolve the append function name from the 2-flag matrix via the shared
-        // helper — single-tenant and multi-tenant use the same name set so they
-        // cannot drift independently.
-        var functionName = ResolveAppendFunctionName(
-            useAllTags: useAllTagsFunction, useIntersect: useIntersect);
-
-        var sql = BuildAppendSql(schema, functionName, tenanted: tenantId is not null, useAllTagsFunction);
-
-        return await ExecuteAppendAsync(
-            sql, connection, lockKey, tenantId,
-            eventsList, dcbQuery, expectedPosition,
-            useAllTagsFunction, cancellationToken, inTransaction);
-    }
-
-    // ---------------------------------------------------------------------------
-    // Append command execution
-    // ---------------------------------------------------------------------------
-
-    /// <summary>
-    /// Executes an append command and builds the resulting event envelopes.
-    /// When <paramref name="tenantId"/> is non-null, <c>@p_tenant_id</c> is added as
-    /// the first parameter and stamped on the returned envelopes.
     /// <para>
     /// The <c>_lean</c> append functions (migration 011) return only what the database decides,
     /// <c>global_position</c> and <c>created_at</c>, one row per input event in input order;
@@ -268,17 +232,13 @@ internal static class PostgresBackendHelpers
     /// promises.
     /// </para>
     /// </summary>
-    private static async Task<IReadOnlyCollection<IEventEnvelope>> ExecuteAppendAsync(
-        string sql,
+    internal static async Task<AppendOutcome> AppendCoreAsync(
         NpgsqlConnection connection,
+        SchemaQualifier schema,
         string lockKey,
-        string? tenantId,
-        List<IEventToPersist> eventsList,
-        DcbQuery? dcbQuery,
-        long? expectedPosition,
-        bool useAllTagsFunction,
+        IReadOnlyList<AppendRequest> requests,
         CancellationToken cancellationToken,
-        Func<IReadOnlyList<IEventEnvelope>, AppendTransaction, CancellationToken, Task>? inTransaction)
+        Func<IReadOnlyList<IEventEnvelope>, AppendTransaction, CancellationToken, Task>? inTransaction = null)
     {
         // #1 Write-skew fix: serialize appends for this (schema[, tenant]) with a
         // transaction-scoped advisory lock so the DCB conflict-check inside the
@@ -304,17 +264,58 @@ internal static class PostgresBackendHelpers
         lockCmd.Parameters.AddWithValue("lock_key", lockKey);
         batch.BatchCommands.Add(lockCmd);
 
-        var cmd = new NpgsqlBatchCommand(sql);
-        batch.BatchCommands.Add(cmd);
+        foreach (var request in requests)
+            batch.BatchCommands.Add(BuildAppendCommand(schema, request));
 
-        // BuildEventsJson uses Utf8JsonWriter.WriteRawValue so the caller-supplied
-        // event_data JSON is written verbatim — no JsonDocument.Parse / ArrayPool leak.
-        var eventsJson = BuildEventsJson(eventsList);
+        var appended = new List<IReadOnlyList<IEventEnvelope>>(requests.Count);
+        try
+        {
+            await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+
+            // The lock statement's result set comes first, then one per append.
+            foreach (var request in requests)
+            {
+                await reader.NextResultAsync(cancellationToken);
+                appended.Add(await ReadAppendedAsync(reader, request, cancellationToken));
+            }
+
+            // Reads through the Sync, so an error raised by the commit itself is thrown here.
+            await reader.NextResultAsync(cancellationToken);
+        }
+        catch (PostgresException ex) when (ex.SqlState == "P0001" && ex.Message.Contains("DCB conflict"))
+        {
+            var conflicted = requests[appended.Count];
+            return new AppendOutcome([], appended.Count, ToConflictException(ex, conflicted.Query, conflicted.ExpectedPosition));
+        }
+
+        if (transaction is not null)
+        {
+            await inTransaction!(appended[0], new AppendTransaction(connection, transaction), cancellationToken);
+            await ThrowIfTransactionAbortedAsync(connection, transaction, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return new AppendOutcome(appended, -1, null);
+    }
+
+    private static NpgsqlBatchCommand BuildAppendCommand(SchemaQualifier schema, AppendRequest request)
+    {
+        var (tenantId, _, dcbQuery, expectedPosition) = request;
+        var useAllTagsFunction = dcbQuery?.RequiresAllTags == true;
+
+        // Resolve the append function name from the 2-flag matrix via the shared
+        // helper — single-tenant and multi-tenant use the same name set so they
+        // cannot drift independently.
+        var functionName = ResolveAppendFunctionName(
+            useAllTags: useAllTagsFunction, useIntersect: dcbQuery?.IntersectsTypesAndTags == true);
+
+        var cmd = new NpgsqlBatchCommand(
+            BuildAppendSql(schema, functionName, tenanted: tenantId is not null, useAllTagsFunction));
 
         if (tenantId is not null)
             cmd.Parameters.AddWithValue("p_tenant_id", tenantId);
 
-        cmd.Parameters.Add(new NpgsqlParameter("p_events", NpgsqlDbType.Jsonb) { Value = eventsJson });
+        cmd.Parameters.Add(new NpgsqlParameter("p_events", NpgsqlDbType.Jsonb) { Value = request.EventsJson });
 
         if (dcbQuery != null && expectedPosition.HasValue)
         {
@@ -346,52 +347,40 @@ internal static class PostgresBackendHelpers
             cmd.Parameters.AddWithValue("p_expected_position", DBNull.Value);
         }
 
-        var results = new List<IEventEnvelope>();
-        try
+        return cmd;
+    }
+
+    private static async Task<IReadOnlyList<IEventEnvelope>> ReadAppendedAsync(
+        NpgsqlDataReader reader, AppendRequest request, CancellationToken cancellationToken)
+    {
+        var eventsList = request.Events;
+        var results = new List<IEventEnvelope>(eventsList.Count);
+        var positionOrdinal = reader.GetOrdinal("global_position");
+        var createdAtOrdinal = reader.GetOrdinal("created_at");
+        while (await reader.ReadAsync(cancellationToken))
         {
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
-
-            // Skip the lock statement's result set; the append's rows follow it.
-            await reader.NextResultAsync(cancellationToken);
-
-            var positionOrdinal = reader.GetOrdinal("global_position");
-            var createdAtOrdinal = reader.GetOrdinal("created_at");
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                if (results.Count == eventsList.Count)
-                    throw RowCountMismatch(eventsList.Count);
-
-                var sent = eventsList[results.Count];
-                results.Add(new EventEnvelope
-                {
-                    Id = sent.Id,
-                    TenantId = tenantId,
-                    GlobalPosition = reader.GetInt64(positionOrdinal),
-                    // The version comes from the stored _version:N tag, as ReadEvent derives it.
-                    EventType = new EventType(sent.EventType.Id, EventVersionTag.ParseFromTags(sent.Tags)),
-                    // Copied, not aliased: mutating the appended collections must not change
-                    // an envelope that stands for what is stored.
-                    Tags = sent.Tags.ToArray(),
-                    EventData = sent.EventData,
-                    Metadata = new Dictionary<string, string>(sent.Metadata),
-                    CreatedAt = reader.GetFieldValue<DateTimeOffset>(createdAtOrdinal)
-                });
-            }
-
-            if (results.Count != eventsList.Count)
+            if (results.Count == eventsList.Count)
                 throw RowCountMismatch(eventsList.Count);
-        }
-        catch (PostgresException ex) when (ex.SqlState == "P0001" && ex.Message.Contains("DCB conflict"))
-        {
-            throw ToConflictException(ex, dcbQuery, expectedPosition);
+
+            var sent = eventsList[results.Count];
+            results.Add(new EventEnvelope
+            {
+                Id = sent.Id,
+                TenantId = request.TenantId,
+                GlobalPosition = reader.GetInt64(positionOrdinal),
+                // The version comes from the stored _version:N tag, as ReadEvent derives it.
+                EventType = new EventType(sent.EventType.Id, EventVersionTag.ParseFromTags(sent.Tags)),
+                // Copied, not aliased: mutating the appended collections must not change
+                // an envelope that stands for what is stored.
+                Tags = sent.Tags.ToArray(),
+                EventData = sent.EventData,
+                Metadata = new Dictionary<string, string>(sent.Metadata),
+                CreatedAt = reader.GetFieldValue<DateTimeOffset>(createdAtOrdinal)
+            });
         }
 
-        if (transaction is not null)
-        {
-            await inTransaction!(results, new AppendTransaction(connection, transaction), cancellationToken);
-            await ThrowIfTransactionAbortedAsync(connection, transaction, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
+        if (results.Count != eventsList.Count)
+            throw RowCountMismatch(eventsList.Count);
 
         return results;
     }
@@ -799,11 +788,20 @@ internal static class PostgresBackendHelpers
         // TIMESTAMPTZ maps natively to DateTimeOffset in Npgsql — no SpecifyKind fix-up needed.
         var createdAt = reader.GetFieldValue<DateTimeOffset>(ord.CreatedAt);
 
-        var metadata = JsonSerializer.Deserialize(eventMetadata, AlbertoPostgresJsonContext.Default.DictionaryStringString) ?? [];
+        // Nearly every event carries no metadata, which jsonb always renders as "{}".
+        IReadOnlyDictionary<string, string> metadata = eventMetadata == "{}"
+            ? ReadOnlyDictionary<string, string>.Empty
+            : JsonSerializer.Deserialize(eventMetadata, AlbertoPostgresJsonContext.Default.DictionaryStringString) ?? [];
 
         // Parse the schema version from the reserved _version:N tag via the shared helper.
         // Events written before versioning was introduced carry no such tag and default to v1.
         var schemaVersion = EventVersionTag.ParseFromRawTags(eventTags);
+
+        // EventTag.FromStorage skips the validation regex — tags stored in the
+        // DB are already valid by construction (validated at write time).
+        var tags = new EventTag[eventTags.Length];
+        for (var i = 0; i < tags.Length; i++)
+            tags[i] = EventTag.FromStorage(eventTags[i]);
 
         return new EventEnvelope
         {
@@ -811,9 +809,7 @@ internal static class PostgresBackendHelpers
             TenantId = effectiveTenantId,
             GlobalPosition = globalPosition,
             EventType = new EventType(eventType, schemaVersion),
-            // EventTag.FromStorage skips the validation regex — tags stored in the
-            // DB are already valid by construction (validated at write time).
-            Tags = eventTags.Select(EventTag.FromStorage).ToArray(),
+            Tags = tags,
             EventData = eventData,
             Metadata = metadata,
             CreatedAt = createdAt
@@ -928,10 +924,12 @@ internal static class PostgresBackendHelpers
     /// occurred when <c>JsonDocument.Parse(…).RootElement</c> was embedded in an
     /// anonymous-object graph and passed to <see cref="System.Text.Json.JsonSerializer"/>.
     /// </remarks>
-    internal static byte[] BuildEventsJson(List<IEventToPersist> events)
+    internal static ReadOnlyMemory<byte> BuildEventsJson(List<IEventToPersist> events)
     {
-        using var stream = new MemoryStream();
-        using var writer = new Utf8JsonWriter(stream);
+        // Sized for the payloads plus the envelope around each, so a batch does not grow its
+        // buffer by copying it over and over. An underestimate costs a copy, nothing else.
+        var buffer = new ArrayBufferWriter<byte>(events.Sum(e => e.EventData.Length + 256));
+        using var writer = new Utf8JsonWriter(buffer);
 
         writer.WriteStartArray();
         foreach (var e in events)
@@ -962,6 +960,6 @@ internal static class PostgresBackendHelpers
         writer.Flush();
         // UTF-8 bytes straight to the jsonb parameter: decoding to a string here only has
         // Npgsql encode it back.
-        return stream.ToArray();
+        return buffer.WrittenMemory;
     }
 }

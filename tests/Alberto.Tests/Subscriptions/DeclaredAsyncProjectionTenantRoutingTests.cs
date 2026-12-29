@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Alberto.Postgres;
 using Alberto.Projections;
+using Npgsql;
 using Xunit;
 
 namespace Alberto.Tests.Subscriptions;
@@ -63,12 +65,13 @@ public class DeclaredAsyncProjectionTenantRoutingTests
         public RecordingStore For(string? tenantId) => Stores[tenantId ?? NullTenant];
     }
 
-    private sealed class RecordingStore : IStateStore<OrderSummary>, IAsyncDisposable
+    private class RecordingStore : IStateStore<OrderSummary>, IAsyncDisposable
     {
         private readonly Dictionary<string, OrderSummary> _store = new();
 
         public IReadOnlyDictionary<string, OrderSummary> Documents => _store;
         public List<string> WriteOrder { get; } = [];
+        public int Writes { get; private set; }
         public bool Disposed { get; private set; }
 
         public Task<IReadOnlyDictionary<string, OrderSummary>> LoadManyAsync(
@@ -89,6 +92,7 @@ public class DeclaredAsyncProjectionTenantRoutingTests
             IReadOnlyCollection<string> deletes,
             CancellationToken cancellationToken = default)
         {
+            Writes++;
             foreach (var (id, state) in upserts)
             {
                 _store[id] = state;
@@ -193,10 +197,8 @@ public class DeclaredAsyncProjectionTenantRoutingTests
     }
 
     /// <summary>
-    /// A batch is split into contiguous same-tenant runs rather than grouped by tenant, so two
-    /// events for one tenant keep their relative order even when another tenant's event sits
-    /// between them. Grouping would reorder the log, which a projection folding events into a
-    /// running total cannot survive.
+    /// A store that does not say which documents it writes may share them with another tenant's,
+    /// so its batch is split into contiguous runs and the log's order is kept exactly.
     /// </summary>
     [Fact]
     public async Task ProcessBatch_InterleavedTenants_PreservesPerTenantOrder()
@@ -238,6 +240,83 @@ public class DeclaredAsyncProjectionTenantRoutingTests
         ], Ct);
 
         Assert.Equal(30m, factory.For("acme").Documents[orderId.ToString()].Amount);
+    }
+
+    private sealed class PartitionedStore(object table, string? tenantId) : RecordingStore, IPartitionedStateStore
+    {
+        public (object Table, string? TenantId) Partition => (table, tenantId);
+    }
+
+    /// <summary>
+    /// Stores that declare one table and different tenants share no document, so alternating
+    /// tenants cost one write each rather than one per event, still folding in log order.
+    /// </summary>
+    [Fact]
+    public async Task ProcessBatch_PartitionedStores_WritesOncePerTenant_InLogOrder()
+    {
+        var stores = new Dictionary<string, PartitionedStore>();
+        var projection = new DeclaredAsyncProjection<OrderSummary>(
+            Declaration(), t => stores[t!] = new PartitionedStore("table", t));
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await projection.ProcessBatchAsync(
+        [
+            Envelope("acme", new OrderCreated(first, 10m), 1),
+            Envelope("globex", new OrderCreated(first, 99m), 2),
+            Envelope("acme", new OrderCreated(second, 20m), 3),
+            Envelope("globex", new OrderCreated(first, 1m), 4),
+            Envelope("acme", new OrderCreated(first, 5m), 5),
+        ], Ct);
+
+        Assert.All(stores.Values, s => Assert.Equal(1, s.Writes));
+        Assert.Equal([first.ToString(), second.ToString()], stores["acme"].WriteOrder);
+        Assert.Equal(15m, stores["acme"].Documents[first.ToString()].Amount);
+        Assert.Equal(100m, stores["globex"].Documents[first.ToString()].Amount);
+    }
+
+    /// <summary>The Postgres store is the one that earns the grouping, so it has to qualify for it.</summary>
+    [Fact]
+    public void PostgresStores_OfOneProjection_ShareATableAndDifferByTenant()
+    {
+        using var dataSource = NpgsqlDataSource.Create("Host=unused");
+        IPartitionedStateStore Store(string tenant) =>
+            new PostgresStateStore<OrderSummary>(dataSource, "routing", tenantId: tenant);
+
+        Assert.Equal(Store("acme").Partition.Table, Store("globex").Partition.Table);
+        Assert.NotEqual(Store("acme").Partition, Store("globex").Partition);
+        Assert.Equal(Store("acme").Partition, Store("acme").Partition);
+    }
+
+    /// <summary>
+    /// The order-sensitive cases: a cross-tenant projection (every store names one tenant) and
+    /// stores over different tables, which may still be one database reached twice. Each records
+    /// the positions it folds, and both must fold the whole batch in log order.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessBatch_StoresThatMayShareADocument_KeepGlobalOrder(bool crossTenant)
+    {
+        var folded = new List<long>();
+        var declaration = DeclareProjection.For<OrderSummary>("tenant-routing-order-v1")
+            .On<OrderCreated>(id: _ => "overview", apply: (state, _, ctx) =>
+            {
+                folded.Add(ctx.Position);
+                return state with { Amount = ctx.Position };
+            })
+            .Build();
+        var projection = new DeclaredAsyncProjection<OrderSummary>(declaration, t => crossTenant
+            ? new PartitionedStore("table", "*")
+            : new PartitionedStore($"table-{t}", t));
+
+        await projection.ProcessBatchAsync(
+        [
+            Envelope("acme", new OrderCreated(Guid.NewGuid(), 1m), 1),
+            Envelope("globex", new OrderCreated(Guid.NewGuid(), 1m), 2),
+            Envelope("acme", new OrderCreated(Guid.NewGuid(), 1m), 3),
+        ], Ct);
+
+        Assert.Equal([1L, 2L, 3L], folded);
     }
 
     /// <summary>

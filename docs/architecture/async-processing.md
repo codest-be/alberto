@@ -105,6 +105,11 @@ Transforms events into read-model state using pure functions.
 4. Apply the event → `Set`, `Delete`, or `Unchanged`
 5. Persist the result
 
+A batch spanning several tenants is one load and one write per tenant on the Postgres JSONB store,
+however the tenants alternate in the log: two tenants share no document, so only the order within
+a tenant matters. Cross-tenant projections, and stores that do not declare what they write, keep
+the log's global order.
+
 ### FunctionalReactor
 
 Handles side effects in response to events.

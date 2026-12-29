@@ -18,13 +18,13 @@ namespace Alberto.Projections;
 /// <see cref="Alberto.Tenancy.TenantScope.CrossTenantFor"/> as their tenant.
 /// </para>
 /// <para>
-/// A batch spanning several tenants is therefore split — but into <em>contiguous runs</em>, not
-/// grouped by tenant. Runs are applied in order, so events reach the projection in global
-/// position order exactly as they would have unsplit. Grouping would have been cheaper and is
-/// what a per-tenant projection could tolerate, but it reorders events across tenants, which a
-/// cross-tenant projection tracking anything order-sensitive cannot. The cost is one transaction
-/// per run instead of one per batch; batches that carry a single tenant, which is the common
-/// case, are unaffected.
+/// A batch spanning several tenants is therefore split. When every store in it writes the same
+/// table for its own tenant (<see cref="IPartitionedStateStore"/>), each tenant's events are applied
+/// together, in log order, in one load and one write, however the tenants alternate in the log.
+/// Moving an event past another tenant's is unobservable only because the two share no document. A
+/// cross-tenant projection's stores all name the same tenant, so its batch is never reordered.
+/// Any other mix of stores is split into <em>contiguous runs</em> of one store instead, which keeps
+/// global order whatever the stores share, at the cost of one load and one write per run.
 /// </para>
 /// <para>
 /// The factory is the only way in: there is deliberately no overload taking a
@@ -99,49 +99,65 @@ internal sealed class DeclaredAsyncProjection<TState> : IBatchableProcessor, IPr
 
     /// <inheritdoc/>
     public Task ProcessEventAsync(IEventEnvelope @event, CancellationToken cancellationToken = default)
-        => ProcessTenantRunAsync(@event.TenantId, [@event], cancellationToken);
+        => ProcessRunAsync(GetStore(@event.TenantId), [@event], cancellationToken);
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// Splits the batch into contiguous runs of the same tenant and applies each run against
-    /// that tenant's store. A batch that carries one tenant — the common case — is one run and
-    /// behaves exactly as it did before stores became per-tenant.
-    /// </remarks>
+    /// <remarks>See the type's remarks for how a batch spanning several tenants is split.</remarks>
     public async Task ProcessBatchAsync(IReadOnlyList<IEventEnvelope> events, CancellationToken cancellationToken = default)
     {
-        var start = 0;
-        while (start < events.Count)
-        {
-            var tenantId = events[start].TenantId;
-
-            var end = start + 1;
-            while (end < events.Count &&
-                   string.Equals(events[end].TenantId, tenantId, StringComparison.Ordinal))
-            {
-                end++;
-            }
-
-            // Slicing an IReadOnlyList needs a copy; skip it for the single-run case, which is
-            // every batch in a module without tenancy and most batches in one with it.
-            var run = start == 0 && end == events.Count
-                ? events
-                : events.Skip(start).Take(end - start).ToList();
-
-            await ProcessTenantRunAsync(tenantId, run, cancellationToken);
-            start = end;
-        }
+        foreach (var (store, run) in Split(events))
+            await ProcessRunAsync(store, run, cancellationToken);
     }
 
-    private async Task ProcessTenantRunAsync(
-        string? tenantId,
+    private List<(IStateStore<TState> Store, IReadOnlyList<IEventEnvelope> Events)> Split(
+        IReadOnlyList<IEventEnvelope> events)
+    {
+        if (events.Count == 0)
+            return [];
+
+        // Every batch in a module without tenancy, and one tenant's batch in a module with it.
+        var firstTenant = events[0].TenantId;
+        if (events.All(e => string.Equals(e.TenantId, firstTenant, StringComparison.Ordinal)))
+            return [(GetStore(firstTenant), events)];
+
+        var stores = new IStateStore<TState>[events.Count];
+        for (var i = 0; i < events.Count; i++)
+            stores[i] = GetStore(events[i].TenantId);
+
+        var table = (stores[0] as IPartitionedStateStore)?.Partition.Table;
+        var reorderable = table is not null
+            && stores.All(s => s is IPartitionedStateStore p && p.Partition.Table.Equals(table));
+
+        var runs = new List<(IStateStore<TState> Store, IReadOnlyList<IEventEnvelope> Events)>();
+        var runOf = new Dictionary<object, List<IEventEnvelope>>();
+        object? previous = null;
+        for (var i = 0; i < events.Count; i++)
+        {
+            object key = stores[i] is IPartitionedStateStore p ? p.Partition : stores[i];
+            if (!reorderable && !key.Equals(previous))
+                runOf.Clear();
+            previous = key;
+
+            if (!runOf.TryGetValue(key, out var run))
+            {
+                runOf[key] = run = [];
+                runs.Add((stores[i], run));
+            }
+
+            run.Add(events[i]);
+        }
+
+        return runs;
+    }
+
+    private async Task ProcessRunAsync(
+        IStateStore<TState> stateStore,
         IReadOnlyList<IEventEnvelope> events,
         CancellationToken cancellationToken)
     {
         var batch = new ProjectionBatch<TState>(_declaration, events, _serializer);
         var documentIds = batch.DocumentIds;
         if (documentIds.Count == 0) return;
-
-        var stateStore = GetStore(tenantId);
 
         bool applied;
         var redelivered = false;

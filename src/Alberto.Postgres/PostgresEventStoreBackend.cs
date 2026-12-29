@@ -30,6 +30,7 @@ internal sealed class PostgresEventStoreBackend(
     // Single-tenant: one append lock per store (schema). Serializes all appends
     // for this store so the DCB conflict-check and insert are atomic — see AppendCoreAsync.
     private readonly string _appendLockKey = $"alberto-append:{schema ?? ""}";
+    private readonly AppendGroups _appends = new(dataSource, new SchemaQualifier(schema));
 
     public async Task<IReadOnlyCollection<IEventEnvelope>> ReadAsync(
         DcbQuery query,
@@ -119,10 +120,11 @@ internal sealed class PostgresEventStoreBackend(
         if (eventsList.Count == 0)
             return [];
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        return await PostgresBackendHelpers.AppendCoreAsync(
-            connection, _schema, _appendLockKey,
-            tenantId: null, eventsList, dcbQuery, expectedPosition, cancellationToken, inTransaction);
+        var request = new AppendRequest(TenantId: null, eventsList, dcbQuery, expectedPosition);
+
+        return inTransaction is null
+            ? await _appends.AppendAsync(_appendLockKey, request, cancellationToken)
+            : await _appends.AppendAloneAsync(_appendLockKey, request, inTransaction, cancellationToken);
     }
 
     public async Task<long> GetLastPositionAsync(CancellationToken cancellationToken = default)

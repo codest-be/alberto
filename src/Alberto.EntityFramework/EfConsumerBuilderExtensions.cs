@@ -17,7 +17,7 @@ namespace Alberto.EntityFramework;
 /// the <c>_ =&gt;</c> in each registration below discards the tenant deliberately. An EF projection
 /// keeps tenancy as an ordinary column that the projection body writes from
 /// <c>ProjectionContext.TenantId</c>, so the store has no tenancy of its own to fix and one
-/// instance serves every tenant. The JSONB stores in <c>Alberto.Postgres</c> are the opposite:
+/// instance serves every tenant, which also lets a batch spanning tenants commit once. The JSONB stores in <c>Alberto.Postgres</c> are the opposite:
 /// their tenancy is baked into the table's primary key when the module is migrated, so they need
 /// one store per tenant and <c>AddProjection</c> takes a tenant-keyed factory.
 /// </remarks>
@@ -112,8 +112,9 @@ public static class EfConsumerBuilderExtensions
                 var contextFactory = sp.GetRequiredService<IDbContextFactory<TDbContext>>();
                 var version = ProjectionVersions.LiveVersion(sp, moduleKey, declaration.ProcessorId);
                 var serializer = sp.GetKeyedService<EventSerializer>(moduleKey);
+                var store = new EfStateStore<TEntity, TDbContext>(contextFactory, version);
                 return new DeclaredAsyncProjection<TEntity>(declaration,
-                    _ => new EfStateStore<TEntity, TDbContext>(contextFactory, version),
+                    _ => store,
                     serializer: serializer);
             });
             context.Services.AddKeyedSingleton<IProjectionStateClearer>(moduleKey, (sp, _) =>
@@ -126,11 +127,13 @@ public static class EfConsumerBuilderExtensions
                 return new RebuildableProjection(
                     declaration.ProcessorId,
                     declaration.ProcessorId,
-                    version => new DeclaredAsyncProjection<TEntity>(
-                        declaration,
-                        _ => new EfStateStore<TEntity, TDbContext>(
-                            sp.GetRequiredService<IDbContextFactory<TDbContext>>(), version),
-                        serializer: serializer));
+                    version =>
+                    {
+                        var store = new EfStateStore<TEntity, TDbContext>(
+                            sp.GetRequiredService<IDbContextFactory<TDbContext>>(), version);
+                        return new DeclaredAsyncProjection<TEntity>(
+                            declaration, _ => store, serializer: serializer);
+                    });
             });
         });
     }
@@ -307,6 +310,8 @@ public static class EfConsumerBuilderExtensions
                 var contextFactory = sp.GetRequiredService<IDbContextFactory<TDbContext>>();
                 var version = ProjectionVersions.LiveVersion(sp, moduleKey, declaration.ProcessorId);
                 var serializer = sp.GetKeyedService<EventSerializer>(moduleKey);
+                // A store per tenant, unlike every other registration here: a shared one would let a
+                // batch commit several tenants at once and hand the callback their events mixed.
                 return new DeclaredAsyncProjection<TEntity>(declaration,
                     _ => new EfStateStore<TEntity, TDbContext>(contextFactory, version),
                     afterCommit: afterCommit(sp, moduleKey),
@@ -334,11 +339,13 @@ public static class EfConsumerBuilderExtensions
                 return new RebuildableProjection(
                     declaration.ProcessorId,
                     declaration.ProcessorId,
-                    version => new DeclaredAsyncProjection<TEntity>(
-                        declaration,
-                        _ => new EfStateStore<TEntity, TDbContext>(
-                            sp.GetRequiredService<IDbContextFactory<TDbContext>>(), version),
-                        serializer: serializer));
+                    version =>
+                    {
+                        var store = new EfStateStore<TEntity, TDbContext>(
+                            sp.GetRequiredService<IDbContextFactory<TDbContext>>(), version);
+                        return new DeclaredAsyncProjection<TEntity>(
+                            declaration, _ => store, serializer: serializer);
+                    });
             });
         });
     }
