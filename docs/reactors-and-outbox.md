@@ -160,6 +160,86 @@ there is no such thing.
 **Reactors are not replayed by a projection rebuild.** The rebuild coordinator drives projections
 only, precisely because replaying side effects is not something it can make safe.
 
+### Pushing changes to a GraphQL subscription
+
+A plain reactor is too early for this: it and the projection are separate processors, so the read
+model may not hold the event yet. Send the signal after the read model has it, send only the id, and
+let the subscription's resolver read the existing read model. There is no second read model to keep
+in step, and a subscriber gets the latest state through the same read and the same access check as
+the query.
+
+The examples use HotChocolate, but nothing here depends on it: `ITopicEventSender` can be any
+publish/subscribe API.
+
+**One EF projection handles the event:** send from its
+[`afterCommit`](projections.md#reacting-after-the-commit). The row is committed by then, so there is
+nothing to wait for:
+
+```csharp
+.AddEfProjection<OrderSummaryEntity, OrdersDbContext, OrderChanges>(
+    OrderSummaryEfProjection.Declaration,
+    afterCommit: on => on
+        .On<OrderPlaced>((h, e, ct) => h.Tell(e.OrderId, ct))
+        .On<OrderShipped>((h, e, ct) => h.Tell(e.OrderId, ct)))
+
+public sealed class OrderChanges(ITopicEventSender sender)
+{
+    public Task Tell(Guid orderId, CancellationToken ct) =>
+        sender.SendAsync($"order:{orderId}", new OrderChanged(orderId), ct).AsTask();
+}
+```
+
+**The screen reads several projections, or a JSONB one, or a failing notifier must not hold the
+projection back:** use a reactor that waits for the projections first:
+
+```csharp
+.React<OrderChanges>("order-changes", r => r
+    .On<OrderPlaced>((h, e, ctx, ct) => h.Tell(e.OrderId, ctx, ct))
+    .On<OrderShipped>((h, e, ctx, ct) => h.Tell(e.OrderId, ctx, ct)),
+    configure: o => o with { StartFrom = ProcessorStart.Head })
+
+public sealed class OrderChanges(
+    [FromKeyedServices("orders")] ProjectionCatchUp projections, ITopicEventSender sender)
+{
+    public async Task Tell(Guid orderId, ReactorContext ctx, CancellationToken ct)
+    {
+        await projections.WaitForProjectionAsync("order-summary", ctx.Position, cancellationToken: ct);
+        await sender.SendAsync($"order:{orderId}", new OrderChanged(orderId), ct);
+    }
+}
+```
+
+Let the `TimeoutException` of the wait escape. The reactor retries it; catching it and sending anyway
+makes clients read the old state, with no later signal to correct them. `ProcessorStart.Head` keeps
+the first deploy from announcing the whole log.
+
+Either way the subscription reads when it delivers:
+
+```csharp
+[Subscribe]
+[Topic("order:{orderId}")]
+public Task<OrderSummary?> OrderChanged(
+    Guid orderId, [EventMessage] OrderChanged _, [Service] OrderReads reads, CancellationToken ct)
+    => reads.GetAsync(orderId, ct);   // the same read, with the same access check, as the query
+```
+
+What to know before relying on it:
+
+- **A signal can be missed.** Delivery to the transport is at-least-once, but a client that is offline
+  at that moment never gets it. Refetch when the connection opens and when it reconnects.
+- **Send ids, not rows.** A row in the message skips the subscriber's access check, can arrive out of
+  order, and can exceed the transport's limit (HotChocolate's Postgres provider refuses messages over
+  8000 bytes by default).
+- **Several replicas need a shared transport.** With leases on, the processor runs on one replica
+  while the subscribers are spread over all of them, so in-memory topics are not enough.
+- **Promoting a rebuild sends nothing.** It changes which version is read, not the rows. Clients see
+  the new version on their next read.
+- **A normalized client cache can skip the refetch** (urql Graphcache, for example): it updates every
+  query showing the pushed object, as long as `__typename` and the key are selected and the
+  subscription returns the same GraphQL type as the queries. Lists still need an update or a refetch
+  when an item is added or removed. With a cache keyed by query, such as TanStack Query, send the
+  signal and invalidate.
+
 ### Tuning one processor
 
 ```csharp
@@ -490,3 +570,4 @@ For a one-off cleanup, or to catch up a table that predates this, call
 | Tell another system something happened | The outbox |
 | Do something to the outside world that is not a message | An async reactor |
 | Fire-and-forget, and genuinely not care if it is lost | A sync reactor |
+| Push the new state to open screens | [`afterCommit` or a reactor that waits](#pushing-changes-to-a-graphql-subscription) |
