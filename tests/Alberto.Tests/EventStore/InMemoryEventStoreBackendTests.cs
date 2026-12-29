@@ -249,6 +249,21 @@ public class InMemoryTenantBackendTests
     }
 
     [Fact]
+    public async Task Decorator_GetLastPositionAsync_IsTheCurrentTenantsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _backend.AppendForTenant("acme", [Event("evt")], cancellationToken: ct);
+        await _backend.AppendForTenant("globex", [Event("evt")], cancellationToken: ct);
+
+        Assert.Equal(1, await For("acme").GetLastPositionAsync(ct));
+        Assert.Equal(2, await For("globex").GetLastPositionAsync(ct));
+        Assert.Equal(0, await For("umbrella").GetLastPositionAsync(ct));
+        Assert.Equal(2, await _backend.GetLastPositionAsync(ct));
+
+        InMemoryTenantEventStoreDecorator For(string tenant) => new(_backend, new FakeTenantAccessor(tenant));
+    }
+
+    [Fact]
     public async Task Decorator_StreamAllAsync_ThrowsWhenHasTenant()
     {
         // Mirrors TenantEventStoreDecorator's guard: a request-scoped caller with an active
