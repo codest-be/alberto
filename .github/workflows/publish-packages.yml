@@ -190,11 +190,20 @@ jobs:
       # Runs only behind the "Verify packed set" allowlist. nuget.org pushes are permanent:
       # a package can be unlisted but never deleted, and the ID is never reclaimable.
       # .snupkg files sitting next to their .nupkg are uploaded automatically.
+      # Retried per package, as above, so a stalled upload does not leave a release half published.
       - name: Push to nuget.org
         if: steps.version.outputs.release == 'true'
         run: |
-          dotnet nuget push "artifacts/Alberto*.nupkg" \
-            --source https://api.nuget.org/v3/index.json \
-            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
-            --skip-duplicate \
-            --timeout 600
+          FAILED=0
+          for pkg in artifacts/Alberto*.nupkg; do
+            for attempt in 1 2 3; do
+              dotnet nuget push "$pkg" \
+                --source https://api.nuget.org/v3/index.json \
+                --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+                --skip-duplicate \
+                --timeout 120 && continue 2
+            done
+            echo "::error::Could not push $pkg to nuget.org"
+            FAILED=1
+          done
+          exit $FAILED
