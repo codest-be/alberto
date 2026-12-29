@@ -36,11 +36,11 @@ public sealed record ControlLoopOptions
     /// <summary>
     /// How long a processor may go without finishing a batch before the
     /// <c>alberto-processors-{moduleKey}</c> health check reports it Unhealthy. Default
-    /// <see langword="null"/>: five polling intervals, and at least 5 s.
+    /// <see langword="null"/>: 5 minutes, or five polling intervals if that is longer.
     /// <para>
     /// A processor reports itself alive once per batch, so a batch that runs longer than this looks
-    /// the same as a handler that never returns. Set it above the slowest batch you expect, retries
-    /// included, when handlers call something slow. A processor that stopped on an error is reported
+    /// the same as a handler that never returns. Keep it above the slowest batch you expect, retries
+    /// included. A processor that stopped on an error is reported
     /// at once either way.
     /// </para>
     /// </summary>

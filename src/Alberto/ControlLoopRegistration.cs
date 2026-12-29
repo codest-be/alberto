@@ -83,11 +83,11 @@ internal static class ControlLoopRegistration
                 {
                     var loopOptions = Options(sp, moduleKey);
 
-                    // 5× the polling interval with a 5-second floor: one slow poll cycle must
-                    // not read as a wedge, and slow-polling modules get proportional slack.
-                    // Neither says how long a handler may take, which is what StaleAfter is for.
+                    // A loop reports once per batch, so this has to outlast a batch of slow
+                    // handlers, not a poll. 5× the polling interval covers modules that poll so
+                    // rarely that an idle loop would pass the floor.
                     var stalenessThreshold = loopOptions.StaleAfter ?? Max(
-                        TimeSpan.FromSeconds(5), loopOptions.PollingInterval * 5);
+                        TimeSpan.FromMinutes(5), loopOptions.PollingInterval * 5);
 
                     return new ProcessorHealthCheck(
                         moduleKey,

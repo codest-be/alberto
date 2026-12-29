@@ -197,7 +197,7 @@ the same pattern. See [Custom backends](#custom-backends).
 | `HeadRefreshInterval` | `TimeSpan` | `00:00:00.100` (100 ms) | `ControlLoop:HeadRefreshInterval` |
 | `HeadWindowSize` | `int` | `2000` | `ControlLoop:HeadWindowSize` |
 | `DrainTimeout` | `TimeSpan` | `00:00:05` (5 s) | `ControlLoop:DrainTimeout` |
-| `StaleAfter` (experimental, `ALB9002`) | `TimeSpan?` | unset: 5 × `PollingInterval`, at least 5 s | `ControlLoop:StaleAfter` |
+| `StaleAfter` (experimental, `ALB9002`) | `TimeSpan?` | unset: 5 minutes, or 5 × `PollingInterval` if longer | `ControlLoop:StaleAfter` |
 
 `DrainTimeout` bounds how long shutdown waits for in-flight handlers. It applies to the control
 loop, the stable-head tracker and the dead-letter retry loop. A handler that ignores its
