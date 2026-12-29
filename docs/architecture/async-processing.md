@@ -128,7 +128,7 @@ The Postgres backend wires `CachingCheckpointStore` over `PostgresCheckpointStor
 
 `SaveAsync` is **monotonic.** The Postgres upsert uses `GREATEST`, so a processor can never move its own checkpoint backwards. `RewindAsync` is the deliberate escape hatch that writes unconditionally; it is intended only for operator-initiated rewinds and both decorators bypass their caches and write straight through.
 
-`SaveIfLeaseHeldAsync` on `IFencedCheckpointStore` makes the write conditional on the caller still holding the processor or tenant lease, so a partitioned replica cannot overwrite a newer checkpoint.
+`SaveIfLeaseHeldAsync` on `IFencedCheckpointStore` makes the write conditional on the caller still holding the processor lease, so a partitioned replica cannot overwrite a newer checkpoint.
 
 ### PostgresEventListener
 

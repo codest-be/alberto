@@ -91,26 +91,18 @@ With tenancy on:
   [tenant sharding](architecture/tenant-sharding.md), where each shard is its own database with
   its own checkpoint table.
 
-## Tenant leases
+## Replicas and tenants
 
-Each tenant's processing is claimed by one replica at a time via a lease in
-`alberto_tenant_leases`, renewed on a timer. Assignment is by consistent hash ring, so adding or
-removing a replica moves only the tenants it has to.
+Work is divided between replicas **per processor, not per tenant**. With leases enabled, one
+replica holds each processor and processes every tenant's events for it; there is no per-tenant
+lease, no hash ring and no per-tenant control loop.
+[Operations](operations.md#running-more-than-one-replica) covers turning leases on.
 
-```csharp
-.WithPostgres(o => o with
-{
-    LeaseDuration = TimeSpan.FromSeconds(60),   // the default
-})
-```
-
-The lease is also a **fence**. `IFencedCheckpointStore.SaveIfLeaseHeldAsync` makes a checkpoint
-write conditional on still holding the lease, so a replica that was partitioned away, paused by GC
-and then came back cannot overwrite the checkpoint its successor has already moved forward.
-
-A crashed replica's leases expire after `LeaseDuration` and are picked up by the survivors.
-[Operations](operations.md#running-more-than-one-replica) shows how to inspect them and how to
-force reacquisition sooner.
+So tenants share a processor's throughput as well as its position. A tenant that appends a burst of
+events which are slow to handle (generating previews or embeddings for a thousand uploads, say)
+delays the other tenants on that processor. Keep the handler fast: let a reactor or the outbox hand
+each item to a job queue that schedules tenants fairly, and append the result as new events when
+the job finishes.
 
 ## Reading a projection for a tenant
 

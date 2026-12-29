@@ -55,30 +55,9 @@ public sealed class InMemoryFencedCheckpointStoreConformanceTests : FencedCheckp
     }
 }
 
-/// <summary>
-/// Adapter-specific test for <see cref="InMemoryFencedCheckpointStore"/>: verifies that calling
-/// <see cref="IFencedCheckpointStore.SaveIfLeaseHeldAsync"/> with
-/// <c>useProcessorLeaseFencing = false</c> throws <see cref="NotSupportedException"/>.
-///
-/// This is not part of <see cref="FencedCheckpointStoreSpecification"/> because it is
-/// in-memory-specific behaviour — the PostgreSQL adapter uses a different signal for the
-/// unsupported path and has its own constraint.
-/// </summary>
+/// <summary>Adapter-specific tests for <see cref="InMemoryFencedCheckpointStore"/>.</summary>
 public sealed class InMemoryFencedCheckpointStoreAdapterTests
 {
-    [Fact]
-    public async Task TenantLeaseFencing_ThrowsNotSupportedException()
-    {
-        var leaseManager = new InMemoryProcessorLeaseManager();
-        var store = new InMemoryFencedCheckpointStore(leaseManager);
-
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            store.SaveIfLeaseHeldAsync(
-                processorId: "proc", position: 1,
-                consumerId: "consumer", replicaId: "replica", fenceToken: 1,
-                useProcessorLeaseFencing: false));
-    }
-
     // A stored fence token of 7 outranks the lease's token 1, so the fenced write is refused
     // only if the unfenced operation left the token alone.
     [Theory]
@@ -94,7 +73,7 @@ public sealed class InMemoryFencedCheckpointStoreAdapterTests
         if (operation == "save") await store.SaveAsync("proc", 20);
         else await store.RewindAsync("proc", 3);
 
-        Assert.False((await store.SaveIfLeaseHeldAsync("proc", 30, "consumer", "replica", lease!.FenceToken, useProcessorLeaseFencing: true)));
+        Assert.False((await store.SaveIfLeaseHeldAsync("proc", 30, "consumer", "replica", lease!.FenceToken)));
     }
 
     [Fact]

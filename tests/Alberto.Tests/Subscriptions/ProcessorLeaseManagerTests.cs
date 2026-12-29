@@ -10,9 +10,8 @@ namespace Alberto.Tests.Subscriptions;
 /// IFencedCheckpointStore and LeaseAwareControlLoopGroup — so its acquire/renew semantics
 /// are load-bearing for the guarantee that only one replica advances a processor.
 ///
-/// Uses SingleTenantPostgresFixture deliberately: alberto_processor_leases is created only by
-/// the single-tenant migration set (Migrations/SingleTenant/001_InitialSchema.sql:124). The
-/// multi-tenant set creates alberto_tenant_leases instead, which no code uses.
+/// Uses SingleTenantPostgresFixture; FencedCheckpointMultiTenantParityTests covers the
+/// multi-tenant schema.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class ProcessorLeaseManagerTests(SingleTenantPostgresFixture fixture)
