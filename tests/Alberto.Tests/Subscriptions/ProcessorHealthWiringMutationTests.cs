@@ -132,6 +132,42 @@ public class ProcessorHealthWiringMutationTests
         Assert.Equal(HealthStatus.Healthy, result.Status);
     }
 
+    [Theory]
+    [InlineData(299, HealthStatus.Healthy)]
+    [InlineData(301, HealthStatus.Unhealthy)]
+    public async Task Registered_health_check_uses_StaleAfter_when_it_is_set(int secondsQuiet, HealthStatus expected)
+    {
+        var fakeTime = new FakeTimeProvider();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(fakeTime);
+        services.AddAlberto("orders", module => module
+            .WithInMemory()
+            .WithControlLoop(o => o with { StaleAfter = TimeSpan.FromMinutes(5) }));
+
+        await using var sp = services.BuildServiceProvider();
+        sp.GetRequiredKeyedService<ProcessorHealthState>("orders")
+            .Report("proc", isFaulted: false, lag: 0, fakeTime.GetUtcNow());
+        var registration = GetRegistration(sp, "alberto-processors-orders");
+
+        fakeTime.Advance(TimeSpan.FromSeconds(secondsQuiet));
+        var result = await registration.Factory(sp).CheckHealthAsync(
+            new HealthCheckContext { Registration = registration }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, result.Status);
+    }
+
+    [Fact]
+    public void StaleAfter_is_unset_by_default_and_carried_by_overrides()
+    {
+        Assert.Null(ControlLoopOptions.Default.StaleAfter);
+
+        var overridden = new ControlLoopOverrides { StaleAfter = TimeSpan.FromMinutes(5) }
+            .ApplyTo(ControlLoopOptions.Default);
+
+        Assert.Equal(TimeSpan.FromMinutes(5), overridden.StaleAfter);
+        Assert.Equal(TimeSpan.FromMinutes(5), new ControlLoopOverrides().ApplyTo(overridden).StaleAfter);
+    }
+
     private static HealthCheckRegistration GetRegistration(IServiceProvider sp, string name) =>
         sp.GetRequiredService<IOptions<HealthCheckServiceOptions>>()
             .Value.Registrations.Single(r => r.Name == name);

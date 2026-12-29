@@ -1,3 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
+
+#pragma warning disable ALB9002 // The configuration mirror below sets the experimental StaleAfter.
+
 namespace Alberto.Configuration;
 
 /// <summary>
@@ -28,6 +32,20 @@ public sealed record ControlLoopOptions
     /// </para>
     /// </summary>
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long a processor may go without finishing a batch before the
+    /// <c>alberto-processors-{moduleKey}</c> health check reports it Unhealthy. Default
+    /// <see langword="null"/>: five polling intervals, and at least 5 s.
+    /// <para>
+    /// A processor reports itself alive once per batch, so a batch that runs longer than this looks
+    /// the same as a handler that never returns. Set it above the slowest batch you expect, retries
+    /// included, when handlers call something slow. A processor that stopped on an error is reported
+    /// at once either way.
+    /// </para>
+    /// </summary>
+    [Experimental("ALB9002")]
+    public TimeSpan? StaleAfter { get; init; }
 
     /// <summary>Retry behaviour for failing handlers.</summary>
     public RetryOptions Retry { get; init; } = new();
@@ -75,6 +93,9 @@ internal sealed class ControlLoopOverrides : IAlbertoOverrides<ControlLoopOption
     /// <summary>Mirror of <see cref="ControlLoopOptions.DrainTimeout"/>.</summary>
     public TimeSpan? DrainTimeout { get; set; }
 
+    /// <summary>Mirror of <see cref="ControlLoopOptions.StaleAfter"/>.</summary>
+    public TimeSpan? StaleAfter { get; set; }
+
     /// <summary>Mirror of <see cref="ControlLoopOptions.Retry"/>.</summary>
     public RetryOverrides? Retry { get; set; }
 
@@ -105,6 +126,7 @@ internal sealed class ControlLoopOverrides : IAlbertoOverrides<ControlLoopOption
             HeadRefreshInterval = HeadRefreshInterval ?? options.HeadRefreshInterval,
             HeadWindowSize = HeadWindowSize ?? options.HeadWindowSize,
             DrainTimeout = DrainTimeout ?? options.DrainTimeout,
+            StaleAfter = StaleAfter ?? options.StaleAfter,
             Retry = Retry?.ApplyTo(options.Retry) ?? options.Retry,
             Halt = Halt?.ApplyTo(options.Halt) ?? options.Halt,
             Redelivery = Redelivery?.ApplyTo(options.Redelivery) ?? options.Redelivery,

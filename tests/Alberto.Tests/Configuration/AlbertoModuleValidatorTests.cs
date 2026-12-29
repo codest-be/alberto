@@ -79,6 +79,14 @@ public class AlbertoModuleValidatorTests
     }
 
     [Fact]
+    public void Non_positive_StaleAfter_fails_with_ALB0004()
+    {
+        var definition = Valid() with { ControlLoop = new ControlLoopOptions { StaleAfter = TimeSpan.Zero } };
+
+        Assert.Contains(Run(definition), f => f.Code == "ALB0004" && f.Problem.Contains("StaleAfter"));
+    }
+
+    [Fact]
     public void Concurrency_without_batching_fails_with_ALB0005()
     {
         var execution = new ProcessorExecutionOptions { BatchingMode = ProcessorBatchingMode.Disabled, MaxConcurrency = 4 };
