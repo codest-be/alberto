@@ -1,3 +1,1 @@
 #nullable enable
-[ALB9002]Alberto.Configuration.ControlLoopOptions.StaleAfter.get -> System.TimeSpan?
-[ALB9002]Alberto.Configuration.ControlLoopOptions.StaleAfter.init -> void

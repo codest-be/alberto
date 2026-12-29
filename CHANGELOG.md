@@ -17,6 +17,19 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ---
 
+## [0.22.0] - 2026-12-29
+
+### Added
+
+- Projection catch-up, concurrent appends and all-tags conflict checks are slower than they need to be (#344)
+
+### Fixed
+
+- The processor health check's default limit is too short for slow handlers (#342)
+- The processor health check calls a busy processor stuck, and its limit cannot be set (#339)
+
+---
+
 ## [0.21.0] - 2026-12-29
 
 Fixes a conflict that multi-tenant modules could miss and an `afterCommit` that could be lost, and
@@ -1334,7 +1347,8 @@ Initial beta release. Core DCB event store abstractions, PostgreSQL backend, in-
 backend, command pipeline, EF Core projection support, transactional outbox, and
 OpenTelemetry instrumentation.
 
-[Unreleased]: https://github.com/codest-be/alberto/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/codest-be/alberto/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/codest-be/alberto/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/codest-be/alberto/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/codest-be/alberto/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/codest-be/alberto/compare/v0.19.0...v0.19.1

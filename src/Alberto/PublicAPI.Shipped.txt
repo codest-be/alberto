@@ -1014,6 +1014,8 @@ Alberto.Upcasting.UpcasterRegistry.UpcasterRegistryBuilder.UpcasterRegistryBuild
 [ALB9001]override Alberto.Tenancy.ShardState.ToString() -> string!
 [ALB9001]static Alberto.Tenancy.ShardState.operator !=(Alberto.Tenancy.ShardState? left, Alberto.Tenancy.ShardState? right) -> bool
 [ALB9001]static Alberto.Tenancy.ShardState.operator ==(Alberto.Tenancy.ShardState? left, Alberto.Tenancy.ShardState? right) -> bool
+[ALB9002]Alberto.Configuration.ControlLoopOptions.StaleAfter.get -> System.TimeSpan?
+[ALB9002]Alberto.Configuration.ControlLoopOptions.StaleAfter.init -> void
 [ALB9002]Alberto.Subscriptions.ProcessorHealthCheck
 [ALB9002]Alberto.Subscriptions.ProcessorHealthCheck.CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult>!
 [ALB9002]Alberto.Subscriptions.ProcessorHealthCheck.ProcessorHealthCheck(string! moduleKey, Alberto.Subscriptions.ProcessorHealthState! state, System.TimeSpan stalenessThreshold, long degradedLagThreshold, System.TimeProvider? timeProvider = null) -> void
