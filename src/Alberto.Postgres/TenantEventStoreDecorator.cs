@@ -99,8 +99,14 @@ internal sealed class TenantEventStoreDecorator : IEventStoreBackend, IEventStor
         => _inner.AppendForTenant(
             _tenantAccessor.TenantId, events, dcbQuery, expectedPosition, inTransaction, cancellationToken);
 
+    // Tenants append in parallel, so another tenant can commit a higher position while this one
+    // still has a lower one in flight. Used as an expected position, the global head would hide
+    // that event from the conflict check. One tenant's appends commit in position order, so its
+    // own last position cannot. The consumer feed has no tenant and needs the global head.
     public Task<long> GetLastPositionAsync(CancellationToken cancellationToken = default)
-        => _inner.GetLastPositionGlobal(cancellationToken);
+        => _tenantAccessor.TenantIdOrDefault is { } tenantId
+            ? _inner.GetLastPositionForTenant(tenantId, cancellationToken)
+            : _inner.GetLastPositionGlobal(cancellationToken);
 
     public Task<IReadOnlyList<long>> GetPositionsAsync(
         long afterPosition, int windowSize, CancellationToken cancellationToken = default)

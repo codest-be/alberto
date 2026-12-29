@@ -911,7 +911,7 @@ public abstract class EventStoreBackendSpecification
     {
         var backend = await CreateBackend();
         var headBackend = (IEventStoreHeadBackend)backend;
-        var startPosition = await backend.GetLastPositionAsync(TestContext.Current.CancellationToken);
+        var startPosition = await AppendStartMarker(backend);
 
         await backend.AppendAsync([CreateEvent("event-a", $"tag:1{TestId}")], cancellationToken: TestContext.Current.CancellationToken);
         await backend.AppendAsync([CreateEvent("event-b", $"tag:2{TestId}")], cancellationToken: TestContext.Current.CancellationToken);
@@ -932,7 +932,7 @@ public abstract class EventStoreBackendSpecification
     {
         var backend = await CreateBackend();
         var headBackend = (IEventStoreHeadBackend)backend;
-        var startPosition = await backend.GetLastPositionAsync(TestContext.Current.CancellationToken);
+        var startPosition = await AppendStartMarker(backend);
 
         await backend.AppendAsync([CreateEvent("event-a", $"tag:1{TestId}")], cancellationToken: TestContext.Current.CancellationToken);
         await backend.AppendAsync([CreateEvent("event-b", $"tag:2{TestId}")], cancellationToken: TestContext.Current.CancellationToken);
@@ -954,7 +954,7 @@ public abstract class EventStoreBackendSpecification
     {
         var backend = await CreateBackend();
         var headBackend = (IEventStoreHeadBackend)backend;
-        var startPosition = await backend.GetLastPositionAsync(TestContext.Current.CancellationToken);
+        var startPosition = await AppendStartMarker(backend);
 
         var positions = await headBackend.GetPositionsAsync(startPosition, 100, TestContext.Current.CancellationToken);
 
@@ -985,7 +985,7 @@ public abstract class EventStoreBackendSpecification
         // Appending a committed row first ensures the index scan has a row to evaluate.
         var backend = await CreateBackend();
         var headBackend = (IEventStoreHeadBackend)backend;
-        var startPosition = await backend.GetLastPositionAsync(TestContext.Current.CancellationToken);
+        var startPosition = await AppendStartMarker(backend);
 
         await backend.AppendAsync(
             [CreateEvent("event-a", $"tag:1{TestId}")],
@@ -1199,6 +1199,16 @@ public abstract class EventStoreBackendSpecification
     #endregion
 
     #region Helper Methods
+
+    // The position feed spans every tenant, while a tenant-scoped backend reports its own tenant's
+    // last position, so a fact that reads the feed starts from an event it appended itself.
+    private async Task<long> AppendStartMarker(IEventStoreBackend backend)
+    {
+        var appended = await backend.AppendAsync(
+            [CreateEvent("start-marker", $"start:{TestId}")],
+            cancellationToken: TestContext.Current.CancellationToken);
+        return appended.Single().GlobalPosition;
+    }
 
     /// <summary>
     /// Creates an <see cref="IEventToPersist"/> with the given type and tags and an empty metadata dictionary.
