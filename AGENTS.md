@@ -110,7 +110,7 @@ There is no operator tool and no admin API. Operators resolve the core interface
 |-------|------------|
 | Framework | .NET 10.0 and 11.0 (libraries) |
 | Database | PostgreSQL (Npgsql 10.0.3) |
-| Migrations | DbUp-PostgreSQL 7.0.1 (event store), EF Core 10.0.15 on both targets (`Alberto.EntityFramework`); stays 10.x until the Npgsql EF provider ships 11.0.0 GA |
+| Migrations | DbUp-PostgreSQL 7.0.1 (event store), EF Core 10.0.16 on both targets (`Alberto.EntityFramework`); stays 10.x until the Npgsql EF provider ships 11.0.0 GA |
 | Observability | OpenTelemetry 1.21.0 |
 | Testing | xUnit v3 3.2.2, Testcontainers 4.16.0 |
 
