@@ -74,6 +74,13 @@ public sealed record DeadLetterEntry
     public int RedeliveryCount { get; init; } = 0;
 
     /// <summary>
+    /// When an operator dismissed this entry, or null when it is not dismissed. A dismissed entry
+    /// stays in the store but is never claimed for retry until it is marked for retry on its own
+    /// with <see cref="IDeadLetterStore.MarkLetterForRetryAsync"/>.
+    /// </summary>
+    public DateTimeOffset? DismissedAt { get; init; } = null;
+
+    /// <summary>
     /// When a retry loop most recently claimed this entry for dispatch,
     /// or null if never claimed / already released.
     /// </summary>
@@ -93,6 +100,10 @@ public sealed record DeadLetterEntry
 
     /// <summary>Opaque fencing token for the active retry claim. Null when not claimed.</summary>
     public Guid? ClaimId { get; init; } = null;
+
+    // Bumped by every mark for retry. A claim carries the value it was made on, so abandoning it
+    // clears the retry flag only when no mark arrived while the claim was held.
+    internal long RetryRequestVersion { get; init; }
 }
 
 /// <summary>

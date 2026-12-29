@@ -144,7 +144,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
             : string.Empty;
 
         var sql = $"""
-            SELECT id, processor_id, event_id, event_type, event_data, error_message, stack_trace, attempt_count, failed_at, global_position, retry_requested, {tenantSelect}, next_retry_at, redelivery_count
+            SELECT id, processor_id, event_id, event_type, event_data, error_message, stack_trace, attempt_count, failed_at, global_position, retry_requested, {tenantSelect}, next_retry_at, redelivery_count, dismissed_at
             FROM {_schema.Table("alberto_dead_letter_events")}
             WHERE processor_id = @processorId
             {tenantFilter}
@@ -180,6 +180,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 TenantId = reader.IsDBNull(11) ? null : reader.GetString(11),
                 NextRetryAt = reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
                 RedeliveryCount = reader.GetInt32(13),
+                DismissedAt = reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
             });
         }
 
@@ -243,8 +244,9 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
     {
         var sql = $"""
             UPDATE {_schema.Table("alberto_dead_letter_events")}
-            SET retry_requested = TRUE
+            SET {MarkSet}
             WHERE processor_id = @processorId
+              AND dismissed_at IS NULL
             """;
 
         await using var conn = await _dataSource.OpenConnectionAsync(cancellationToken);
@@ -254,6 +256,49 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
         cmd.Parameters.AddWithValue("processorId", processorId);
 
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MarkLetterForRetryAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => await UpdateAsync(
+            $"{MarkSet}, dismissed_at = NULL",
+            "AND event_id = @eventId", processorId, eventId, cancellationToken) == 1;
+
+    /// <inheritdoc />
+    public async Task<bool> DismissLetterAsync(string processorId, Guid eventId, CancellationToken cancellationToken = default)
+        => await UpdateAsync(DismissSet, "AND event_id = @eventId", processorId, eventId, cancellationToken) == 1;
+
+    /// <inheritdoc />
+    public Task DismissAsync(string processorId, CancellationToken cancellationToken = default)
+        => UpdateAsync(DismissSet, "AND dismissed_at IS NULL", processorId, eventId: null, cancellationToken);
+
+    // The version tells AbandonRetryAsync that a mark arrived while a claim was held.
+    private const string MarkSet = "retry_requested = TRUE, retry_request_version = retry_request_version + 1";
+
+    // The claim columns are left alone: a held lease still fences the row, and the claim
+    // queries skip dismissed rows by dismissed_at, whatever next_retry_at a repeat failure writes.
+    private const string DismissSet = "dismissed_at = now(), retry_requested = FALSE, next_retry_at = NULL";
+
+    // An UPDATE, never an upsert: a letter a retry already completed stays gone.
+    private async Task<int> UpdateAsync(
+        string set, string filter, string processorId, Guid? eventId, CancellationToken cancellationToken)
+    {
+        var sql = $"""
+            UPDATE {_schema.Table("alberto_dead_letter_events")}
+            SET {set}
+            WHERE processor_id = @processorId
+            {filter}
+            """;
+
+        await using var conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await _topology.IsMultiTenantAsync(conn, cancellationToken);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("processorId", processorId);
+        if (eventId is { } id)
+            cmd.Parameters.AddWithValue("eventId", id);
+
+        return await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -355,6 +400,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 ClaimId = claimId,
                 NextRetryAt = reader.IsDBNull(19) ? null : reader.GetFieldValue<DateTimeOffset>(19),
                 RedeliveryCount = reader.GetInt32(20),
+                RetryRequestVersion = reader.GetInt64(21),
             };
 
             claims.Add(new DeadLetterClaim(entry, claimId, expiresAt));
@@ -372,7 +418,9 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
 
         var sql = $"""
             UPDATE {_schema.Table("alberto_dead_letter_events")}
-            SET retry_requested = FALSE,
+            SET -- A mark made while the claim was held moved the version: that request survives.
+                retry_requested = CASE WHEN retry_request_version = @claimed_retry_request_version
+                                       THEN FALSE ELSE retry_requested END,
                 -- Still the schedule the claim was made on: nothing rescheduled the row, so
                 -- leaving it due would hand it straight back to the next poll. A failure
                 -- re-recorded during the retry wrote a new schedule, which is kept.
@@ -392,6 +440,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
         cmd.CommandText = sql;
         cmd.Parameters.AddWithValue("id", claim.Entry.Id);
         cmd.Parameters.AddWithValue("claim_id", claim.Token);
+        cmd.Parameters.AddWithValue("claimed_retry_request_version", claim.Entry.RetryRequestVersion);
 
         cmd.Parameters.Add(new NpgsqlParameter("claimed_next_retry_at", NpgsqlTypes.NpgsqlDbType.TimestampTz)
         {
@@ -430,11 +479,13 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                     SELECT 1 FROM {table}
                     WHERE processor_id = p.id
                       AND retry_requested = TRUE
+                      AND dismissed_at IS NULL
                       AND (claim_expires_at IS NULL OR claim_expires_at < now()))
                OR EXISTS (
                     SELECT 1 FROM {table}
                     WHERE processor_id = p.id
                       AND next_retry_at <= @now
+                      AND dismissed_at IS NULL
                       AND (claim_expires_at IS NULL OR claim_expires_at < now()))
             """;
 
@@ -465,6 +516,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 FROM {_schema.Table("alberto_dead_letter_events")}
                 WHERE (retry_requested = TRUE OR next_retry_at <= @now)
                   AND processor_id = @processorId
+                  AND dismissed_at IS NULL
                   AND (claim_expires_at IS NULL OR claim_expires_at < now())
                 ORDER BY failed_at ASC
                 LIMIT @batchSize
@@ -482,7 +534,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                           dl.error_message, dl.stack_trace, dl.attempt_count, dl.failed_at,
                           dl.global_position, dl.retry_requested,
                           dl.claimed_at, dl.claim_expires_at, dl.claimed_by, dl.claim_id,
-                          dl.next_retry_at, dl.redelivery_count
+                          dl.next_retry_at, dl.redelivery_count, dl.retry_request_version
             )
             SELECT
                 cl.id, cl.processor_id, cl.event_id, cl.event_type, cl.event_data,
@@ -490,7 +542,7 @@ internal sealed class PostgresDeadLetterStore : IClaimableDeadLetterStore, IDead
                 cl.global_position, cl.retry_requested,
                 cl.claimed_at, cl.claim_expires_at, cl.claimed_by,
                 cl.claim_id, {tenantSelect}, e.event_tags, e.event_metadata, e.created_at,
-                cl.next_retry_at, cl.redelivery_count
+                cl.next_retry_at, cl.redelivery_count, cl.retry_request_version
             FROM claimed cl
             LEFT JOIN {_schema.Table("alberto_events")} e ON cl.event_id = e.event_id
             ORDER BY cl.failed_at ASC

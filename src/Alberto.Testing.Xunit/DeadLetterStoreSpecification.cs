@@ -398,4 +398,119 @@ public abstract class DeadLetterStoreSpecification
         // xUnit treats any uncaught exception as a test failure, so no explicit assertion is needed.
         await store.ClearAsync(ProcessorId, Ct);
     }
+
+    // ── Per-letter retry and dismissal ──────────────────────────────────────
+
+    /// <summary>A dismissed letter stays in the store, visible with the time it was dismissed.</summary>
+    [Fact]
+    public async Task DismissLetterAsync_KeepsTheLetterVisibleWithItsDismissal()
+    {
+        var store = await CreateStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+
+        Assert.True(await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct));
+
+        var stored = Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct));
+        Assert.NotNull(stored.DismissedAt);
+        Assert.False(stored.RetryRequested);
+        Assert.Equal(1, await store.CountAsync(ProcessorId, Ct));
+    }
+
+    /// <summary>Per-letter operations on a letter that does not exist report false and create nothing.</summary>
+    [Fact]
+    public async Task PerLetterOperations_OnAnUnknownLetter_ReturnFalseAndCreateNothing()
+    {
+        var store = await CreateStore();
+
+        Assert.False(await store.MarkLetterForRetryAsync(ProcessorId, Guid.NewGuid(), Ct));
+        Assert.False(await store.DismissLetterAsync(ProcessorId, Guid.NewGuid(), Ct));
+
+        Assert.Equal(0, await store.CountAsync(ProcessorId, Ct));
+    }
+
+    /// <summary>Marking one letter for retry marks that letter alone.</summary>
+    [Fact]
+    public async Task MarkLetterForRetryAsync_MarksOnlyThatLetter()
+    {
+        var store = await CreateStore();
+        var target = NewEntry(ProcessorId);
+        var other = NewEntry(ProcessorId);
+        await store.StoreAsync(target, Ct);
+        await store.StoreAsync(other, Ct);
+
+        Assert.True(await store.MarkLetterForRetryAsync(ProcessorId, target.EventId, Ct));
+
+        var entries = await store.GetAsync(ProcessorId, cancellationToken: Ct);
+        Assert.True(entries.Single(e => e.EventId == target.EventId).RetryRequested);
+        Assert.False(entries.Single(e => e.EventId == other.EventId).RetryRequested);
+    }
+
+    /// <summary>Marking a dismissed letter for retry undoes the dismissal.</summary>
+    [Fact]
+    public async Task MarkLetterForRetryAsync_UndoesItsDismissal()
+    {
+        var store = await CreateStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct);
+
+        Assert.True(await store.MarkLetterForRetryAsync(ProcessorId, entry.EventId, Ct));
+
+        var stored = Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct));
+        Assert.Null(stored.DismissedAt);
+        Assert.True(stored.RetryRequested);
+    }
+
+    /// <summary>Retrying a whole processor leaves its dismissed letters dismissed and unmarked.</summary>
+    [Fact]
+    public async Task MarkForRetryAsync_Processor_LeavesDismissedLettersAlone()
+    {
+        var store = await CreateStore();
+        var dismissed = NewEntry(ProcessorId);
+        var other = NewEntry(ProcessorId);
+        await store.StoreAsync(dismissed, Ct);
+        await store.StoreAsync(other, Ct);
+        await store.DismissLetterAsync(ProcessorId, dismissed.EventId, Ct);
+
+        await store.MarkForRetryAsync(ProcessorId, Ct);
+
+        var entries = await store.GetAsync(ProcessorId, cancellationToken: Ct);
+        var stillDismissed = entries.Single(e => e.EventId == dismissed.EventId);
+        Assert.NotNull(stillDismissed.DismissedAt);
+        Assert.False(stillDismissed.RetryRequested);
+        Assert.True(entries.Single(e => e.EventId == other.EventId).RetryRequested);
+    }
+
+    /// <summary>Dismissing a processor dismisses each of its letters, and no other processor's.</summary>
+    [Fact]
+    public async Task DismissAsync_Processor_DismissesEveryLetterOfThatProcessor()
+    {
+        var store = await CreateStore();
+        var otherProcessor = $"other-{TestId}";
+        await store.StoreAsync(NewEntry(ProcessorId), Ct);
+        await store.StoreAsync(NewEntry(ProcessorId), Ct);
+        await store.StoreAsync(NewEntry(otherProcessor), Ct);
+
+        await store.DismissAsync(ProcessorId, Ct);
+
+        Assert.All(await store.GetAsync(ProcessorId, cancellationToken: Ct), e => Assert.NotNull(e.DismissedAt));
+        Assert.Null(Assert.Single(await store.GetAsync(otherProcessor, cancellationToken: Ct)).DismissedAt);
+    }
+
+    /// <summary>The same event failing again refreshes its letter but keeps the dismissal.</summary>
+    [Fact]
+    public async Task StoreAsync_SameEventAfterDismissal_KeepsTheDismissal()
+    {
+        var store = await CreateStore();
+        var entry = NewEntry(ProcessorId);
+        await store.StoreAsync(entry, Ct);
+        await store.DismissLetterAsync(ProcessorId, entry.EventId, Ct);
+
+        await store.StoreAsync(entry with { Id = Guid.NewGuid(), ErrorMessage = "failed again" }, Ct);
+
+        var stored = Assert.Single(await store.GetAsync(ProcessorId, cancellationToken: Ct));
+        Assert.Equal("failed again", stored.ErrorMessage);
+        Assert.NotNull(stored.DismissedAt);
+    }
 }

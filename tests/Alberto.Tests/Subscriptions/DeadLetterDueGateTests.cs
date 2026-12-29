@@ -72,6 +72,70 @@ public sealed class DeadLetterDueGateTests
         Assert.Equal(Processors.Order(), store.Claims.Keys.Order());
     }
 
+    [Fact]
+    public async Task Concurrent_disposes_of_a_running_gate_both_complete()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new ProbingStore { HoldProbe = hold };
+        var gate = new DeadLetterDueGate(store, Processors, Interval, new FakeTimeProvider());
+
+        gate.Start();
+        await store.ProbeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var first = gate.DisposeAsync().AsTask();
+        var second = gate.DisposeAsync().AsTask();
+        hold.SetResult();
+
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5), ct);
+    }
+
+    [Fact]
+    public async Task A_gate_disposed_before_start_never_probes()
+    {
+        var store = new ProbingStore();
+        var gate = new DeadLetterDueGate(store, Processors, Interval, new FakeTimeProvider());
+
+        await gate.DisposeAsync();
+        gate.Start();
+        await gate.DisposeAsync();
+
+        Assert.False(store.Probes.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task A_group_stopped_and_disposed_concurrently_while_running_stops_cleanly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new ProbingStore { HoldProbe = hold };
+        var group = Build(store, new FakeTimeProvider(), out _);
+
+        await group.StartAsync(ct);
+        await store.ProbeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var stop = group.StopAsync(ct);
+        var dispose = group.DisposeAsync().AsTask();
+        hold.SetResult();
+
+        await Task.WhenAll(stop, dispose).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await group.StopAsync(ct);
+        await group.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_group_never_started_stops_and_disposes_cleanly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new ProbingStore();
+        var group = Build(store, new FakeTimeProvider(), out _);
+
+        await group.StopAsync(ct);
+        await group.StopAsync(ct);
+        await group.DisposeAsync();
+        await group.DisposeAsync();
+
+        Assert.False(store.Probes.Reader.TryRead(out _));
+    }
+
     private static DeadLetterRetryLoopGroup Build(
         ProbingStore store, TimeProvider time, out Channel<string> processed)
     {
@@ -119,7 +183,7 @@ public sealed class DeadLetterDueGateTests
     /// In-memory store that also answers the due probe from its own entries, recording each probe
     /// and each claim per processor.
     /// </summary>
-    private sealed class ProbingStore : IClaimableDeadLetterStore, IDeadLetterDueProbe
+    internal sealed class ProbingStore : IClaimableDeadLetterStore, IDeadLetterDueProbe
     {
         private readonly InMemoryDeadLetterStore _inner = new();
 
@@ -127,11 +191,16 @@ public sealed class DeadLetterDueGateTests
         public Channel<DateTimeOffset> Probes { get; } = Channel.CreateUnbounded<DateTimeOffset>();
         public ConcurrentDictionary<string, int> Claims { get; } = new();
         public TaskCompletionSource AllClaimed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ProbeEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldProbe { get; init; }
 
         public async Task<IReadOnlySet<string>> FindProcessorsWithDueAsync(
             IReadOnlyCollection<string> processorIds, DateTimeOffset now, CancellationToken cancellationToken)
         {
             Probes.Writer.TryWrite(now);
+            ProbeEntered.TrySetResult();
+            if (HoldProbe is { } hold)
+                await hold.Task;
             if (ProbeFails)
                 throw new InvalidOperationException("probe down");
 

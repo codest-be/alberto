@@ -1,4 +1,4 @@
--- Alberto DCB Event Store – 014 Drop Tenant Leases (Multi-Tenant)
+-- Alberto DCB Event Store – 016 Drop Tenant Leases (Multi-Tenant)
 --
 -- alberto_tenant_leases, alberto_tenant_assignments, alberto_save_checkpoint_if_lease_held
 --   Dropped. Nothing in Alberto ever wrote either table: work is divided per processor through
