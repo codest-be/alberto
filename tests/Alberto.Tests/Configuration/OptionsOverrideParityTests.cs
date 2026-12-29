@@ -45,7 +45,8 @@ public class OptionsOverrideParityTests
         if (Nullable.GetUnderlyingType(mirrorType) == optionType)
             return true;
 
-        if (!optionType.IsValueType && mirrorType == optionType)
+        // An option that can itself be unset (StaleAfter) mirrors as the same nullable type.
+        if (mirrorType == optionType && (!optionType.IsValueType || Nullable.GetUnderlyingType(optionType) is not null))
             return true;
 
         return mirrorType.GetInterfaces().Any(i =>

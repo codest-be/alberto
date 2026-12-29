@@ -18,9 +18,9 @@ namespace Alberto.Subscriptions;
 /// <param name="moduleKey">The logical module key, used in the reported description.</param>
 /// <param name="state">The module's processor health state.</param>
 /// <param name="stalenessThreshold">
-/// How long a loop may go without a heartbeat before it is reported wedged. Registration derives
-/// it from the module's polling interval (5× with a 5-second floor), so slow-polling modules get
-/// proportional slack.
+/// How long a loop may go without a heartbeat before it is reported wedged. Registration takes
+/// <see cref="Configuration.ControlLoopOptions.StaleAfter"/>, or 5 minutes when that is unset (5×
+/// the polling interval if longer).
 /// </param>
 /// <param name="degradedLagThreshold">
 /// Lag above which a live loop is reported Degraded. Pass <see cref="long.MaxValue"/> to disable —

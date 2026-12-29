@@ -61,75 +61,59 @@ public class ProcessorHealthWiringMutationTests
 
     #endregion
 
-    #region ControlLoopRegistration.cs:83,113 — staleness threshold = Max(5s, PollingInterval * 5)
+    #region ControlLoopRegistration — staleness threshold = StaleAfter ?? Max(5 min, PollingInterval * 5)
 
     /// <summary>
-    /// Kills ControlLoopRegistration.cs:83 (PollingInterval * 5 → / 5). With a 10s polling
-    /// interval the staleness threshold must be 50s (the right side of Max wins), so a
-    /// 20s-old heartbeat is still Healthy. Under the `/ 5` mutant the threshold would be 2s
-    /// and this heartbeat would already read Unhealthy.
+    /// The default outlasts a batch of slow handlers, and for a module that polls less than once a
+    /// minute it is five polling intervals. Each side of <c>Max</c> has a row on either side of it.
     /// </summary>
-    [Fact]
-    public async Task Registered_health_check_uses_five_times_polling_interval_as_staleness_threshold()
+    [Theory]
+    [InlineData(0.25, 299, HealthStatus.Healthy)]
+    [InlineData(0.25, 301, HealthStatus.Unhealthy)]
+    [InlineData(120, 599, HealthStatus.Healthy)]
+    [InlineData(120, 601, HealthStatus.Unhealthy)]
+    public Task Registered_health_check_defaults_to_five_minutes_or_five_polling_intervals(
+        double pollingSeconds, int secondsQuiet, HealthStatus expected) =>
+        AssertStatusAfter(o => o with { PollingInterval = TimeSpan.FromSeconds(pollingSeconds) }, secondsQuiet, expected);
+
+    [Theory]
+    [InlineData(59, HealthStatus.Healthy)]
+    [InlineData(61, HealthStatus.Unhealthy)]
+    public Task Registered_health_check_uses_StaleAfter_when_it_is_set(int secondsQuiet, HealthStatus expected) =>
+        AssertStatusAfter(o => o with { StaleAfter = TimeSpan.FromMinutes(1) }, secondsQuiet, expected);
+
+    private static async Task AssertStatusAfter(
+        Func<ControlLoopOptions, ControlLoopOptions> configure, int secondsQuiet, HealthStatus expected)
     {
         var fakeTime = new FakeTimeProvider();
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(fakeTime);
         services.AddAlberto("orders", module => module
             .WithInMemory()
-            .WithControlLoop(o => o with { PollingInterval = TimeSpan.FromSeconds(10) }));
+            .WithControlLoop(configure));
 
         await using var sp = services.BuildServiceProvider();
-
-        var state = sp.GetRequiredKeyedService<ProcessorHealthState>("orders");
-        state.Report("proc", isFaulted: false, lag: 0, fakeTime.GetUtcNow());
-
+        sp.GetRequiredKeyedService<ProcessorHealthState>("orders")
+            .Report("proc", isFaulted: false, lag: 0, fakeTime.GetUtcNow());
         var registration = GetRegistration(sp, "alberto-processors-orders");
-        var check = registration.Factory(sp);
 
-        // 20s elapsed: well past a naive "/5" threshold of 2s, well under the real 50s one.
-        fakeTime.Advance(TimeSpan.FromSeconds(20));
-        var stillHealthy = await check.CheckHealthAsync(
+        fakeTime.Advance(TimeSpan.FromSeconds(secondsQuiet));
+        var result = await registration.Factory(sp).CheckHealthAsync(
             new HealthCheckContext { Registration = registration }, TestContext.Current.CancellationToken);
-        Assert.Equal(HealthStatus.Healthy, stillHealthy.Status);
 
-        // Cross the real 50s threshold (20s + 31s = 51s).
-        fakeTime.Advance(TimeSpan.FromSeconds(31));
-        var nowUnhealthy = await check.CheckHealthAsync(
-            new HealthCheckContext { Registration = registration }, TestContext.Current.CancellationToken);
-        Assert.Equal(HealthStatus.Unhealthy, nowUnhealthy.Status);
+        Assert.Equal(expected, result.Status);
     }
 
-    /// <summary>
-    /// Documents the 5-second floor from ControlLoopRegistration.cs:82-83,113: a very fast
-    /// polling interval (1s) still gets a 5s staleness floor, not 5s * 1 = 5s coincidentally
-    /// equal here (5 * 1s = 5s = the floor), so a 4s-old heartbeat is Healthy either way.
-    /// NOTE: because both sides of Max evaluate to 5s at this input, this does not
-    /// independently kill the `>` → `>=` mutant on line 113 (the branch taken differs but the
-    /// selected value does not) — see the "skipped" list in the task summary.
-    /// </summary>
     [Fact]
-    public async Task Registered_health_check_floors_staleness_threshold_at_five_seconds()
+    public void StaleAfter_is_unset_by_default_and_carried_by_overrides()
     {
-        var fakeTime = new FakeTimeProvider();
-        var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(fakeTime);
-        services.AddAlberto("orders", module => module
-            .WithInMemory()
-            .WithControlLoop(o => o with { PollingInterval = TimeSpan.FromSeconds(1) }));
+        Assert.Null(ControlLoopOptions.Default.StaleAfter);
 
-        await using var sp = services.BuildServiceProvider();
+        var overridden = new ControlLoopOverrides { StaleAfter = TimeSpan.FromMinutes(5) }
+            .ApplyTo(ControlLoopOptions.Default);
 
-        var state = sp.GetRequiredKeyedService<ProcessorHealthState>("orders");
-        state.Report("proc", isFaulted: false, lag: 0, fakeTime.GetUtcNow());
-
-        var registration = GetRegistration(sp, "alberto-processors-orders");
-        var check = registration.Factory(sp);
-
-        fakeTime.Advance(TimeSpan.FromSeconds(4));
-        var result = await check.CheckHealthAsync(
-            new HealthCheckContext { Registration = registration }, TestContext.Current.CancellationToken);
-        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Equal(TimeSpan.FromMinutes(5), overridden.StaleAfter);
+        Assert.Equal(TimeSpan.FromMinutes(5), new ControlLoopOverrides().ApplyTo(overridden).StaleAfter);
     }
 
     private static HealthCheckRegistration GetRegistration(IServiceProvider sp, string name) =>

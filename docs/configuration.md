@@ -197,6 +197,7 @@ the same pattern. See [Custom backends](#custom-backends).
 | `HeadRefreshInterval` | `TimeSpan` | `00:00:00.100` (100 ms) | `ControlLoop:HeadRefreshInterval` |
 | `HeadWindowSize` | `int` | `2000` | `ControlLoop:HeadWindowSize` |
 | `DrainTimeout` | `TimeSpan` | `00:00:05` (5 s) | `ControlLoop:DrainTimeout` |
+| `StaleAfter` (experimental, `ALB9002`) | `TimeSpan?` | unset: 5 minutes, or 5 × `PollingInterval` if longer | `ControlLoop:StaleAfter` |
 
 `DrainTimeout` bounds how long shutdown waits for in-flight handlers. It applies to the control
 loop, the stable-head tracker and the dead-letter retry loop. A handler that ignores its
@@ -475,7 +476,7 @@ surfacing them in one error message.
 | `ALB0001` | No backend was declared | Call `.WithPostgres(...)` or `.WithInMemory()` inside `AddAlberto` |
 | `ALB0002` | Two or more processors share the same id within one module | Add `[ProcessorId("...")]` to disambiguate |
 | `ALB0003` | `.WithTenancy()` declared but the backend does not support tenancy | Use `.WithPostgres(...)`, which supports tenancy, or remove `.WithTenancy()` |
-| `ALB0004` | A control loop duration or count is ≤ 0 (`PollingInterval`, `HeadRefreshInterval`, `DrainTimeout`, `BatchSize`, or `HeadWindowSize`) | Set a positive value in code or configuration |
+| `ALB0004` | A control loop duration or count is ≤ 0 (`PollingInterval`, `HeadRefreshInterval`, `DrainTimeout`, `StaleAfter`, `BatchSize`, or `HeadWindowSize`) | Set a positive value in code or configuration |
 | `ALB0005` | `MaxConcurrency > 1` with `BatchingMode = Disabled`: concurrency only applies within a batch | Set `BatchingMode` to `IfSupported` or `Required`, or reduce `MaxConcurrency` to 1 |
 | `ALB0006` | A processor id is empty or contains whitespace | Use a non-empty identifier without whitespace |
 | `ALB0007` | `Retry.MaxRetries < 0` or `Retry.BackoffMultiplier < 1.0` | Use 0 to disable retries; use 1.0 for a constant backoff delay |
