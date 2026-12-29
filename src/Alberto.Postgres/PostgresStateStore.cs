@@ -44,7 +44,7 @@ namespace Alberto.Postgres;
 /// System.Text.Json's default options.
 /// </para>
 /// </remarks>
-public sealed class PostgresStateStore<TState> : IStateStore<TState>
+public sealed class PostgresStateStore<TState> : IStateStore<TState>, IPartitionedStateStore
 {
     private const string ReflectionJsonMessage =
         "Serializes TState with reflection-based System.Text.Json. Under trimming or Native AOT, " +
@@ -132,7 +132,12 @@ public sealed class PostgresStateStore<TState> : IStateStore<TState>
         _multiTenant = tenantId is not null;
         _tenantId = tenantId;
         _rebuildVersion = rebuildVersion;
+        _table = (dataSource, schema, _projectionType);
     }
+
+    private readonly object _table;
+
+    (object Table, string? TenantId) IPartitionedStateStore.Partition => (_table, _tenantId);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<string, TState>> LoadManyAsync(

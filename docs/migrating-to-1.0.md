@@ -194,7 +194,7 @@ builder.AddEfProjection<OrderSummary, OrdersDbContext>(Declaration);
 ```
 
 `DeclaredAsyncProjection`, which `AddEfProjection` registers, is an `IBatchableProcessor` in its
-own right: a batch is still one `SaveChanges` per tenant run, so the round-trip saving that
+own right: a batch is still one `SaveChanges` (one per tenant run with `afterCommit`), so the round-trip saving that
 motivated `BatchedEfProjection` is not lost.
 
 If a projection genuinely cannot be expressed as one entity per document (a handler that must
