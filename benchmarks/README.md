@@ -69,8 +69,8 @@ reciprocal, not a throughput ceiling. Three classes answer the concurrency quest
   `Disjoint`/`Shared`/`NoCondition`). `Disjoint` is the one that matters: every writer owns a
   tag no other writer touches, so nothing in DCB semantics requires serializing them — but the
   single-tenant append lock is keyed `alberto-append:{schema}`, one key for the whole store,
-  not per boundary. If `Disjoint` throughput does not scale with `Writers`, that is the lock,
-  not genuine contention, and it is what a per-boundary locking redesign would target.
+  not per boundary. Appends that wait for that lock share a transaction (`AppendGroups`), so
+  time per append should fall as `Writers` grows; if it stays flat, the grouping is not working.
   `Shared` is the control that should *not* scale — every writer targets the same tag, so real
   conflicts exist regardless of locking strategy — and it also answers the conflict-rate half
   of the question: BenchmarkDotNet has no column for a second metric, so `Shared` prints
@@ -118,14 +118,33 @@ Same-lock writers stay flat from 1 to 32 writers in both columns: the store-wide
 cap, and different lock keys scale about 5x past it. Sending the lock and the append as one
 implicit-transaction batch (instead of `BEGIN` / lock / append / `COMMIT` round trips) took
 network time out of the critical section, which is the first column to second. What is left
-under the lock is server work and the commit's WAL flush, so the remaining headroom for writers
-with disjoint boundaries on one store is only reachable with finer-grained locks.
+under the lock is server work and the commit's WAL flush.
 `AppendWithDcbCheckStoreSizeBenchmarks` was flat at 1.14 / 1.25 / 1.28 ms for 10k / 100k / 1M.
+
+### Grouped appends (December 2026)
+
+Appends that find two transactions already running for their lock now share the next one, which
+spreads one commit over several of them. Release 0.21.0 against the grouped version, on a laptop
+with Postgres in Docker on a RAM disk, median of six rounds with the builds interleaved:
+
+| Case, µs/append | 1 writer | 4 writers | 16 writers | 32 writers |
+|---|---|---|---|---|
+| `NoCondition`, 0.21.0 | 733 | 385 | 433 | 582 |
+| `NoCondition`, grouped | 730 | 341 | 167 | 203 |
+| `Disjoint`, 0.21.0 | 1671 | 480 | 594 | 540 |
+| `Disjoint`, grouped | 1535 | 483 | 290 | 228 |
+| `Shared`, 0.21.0 | 1495 | 591 | 284 | 314 |
+| `Shared`, grouped | 1536 | 491 | 269 | 300 |
+
+`NoCondition` at 32 writers went from 1 commit per append to 0.09. `Shared` cannot gain: appends
+that compete for one boundary are each sent in a transaction of their own. Repeated with 14 rounds,
+`Shared` took 1587 and 1550 µs at 1 writer, and 328 and 287 at 16. Treat differences under about
+20% as noise.
 
 ### Experimental ceiling: per-boundary locking's upper bound
 
 `benchmarks/experiments/no-append-lock.patch` comments out the append lock acquisition
-entirely, to show what `Disjoint` could reach if per-boundary locking existed. It is not a
+entirely, and lifts the limit on concurrent transactions that makes appends group, to show what `Disjoint` could reach if per-boundary locking existed. It is not a
 runtime flag and must never become one — an env var in the lock-acquisition path is a
 lock-free path production code could hit by accident; a patch that has to be applied by hand to
 a throwaway tree cannot be. **Never commit it applied.**
