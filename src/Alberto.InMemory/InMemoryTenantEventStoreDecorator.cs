@@ -103,7 +103,9 @@ internal sealed class InMemoryTenantEventStoreDecorator(
     }
 
     public Task<long> GetLastPositionAsync(CancellationToken cancellationToken = default)
-        => inner.GetLastPositionAsync(cancellationToken);
+        => tenantAccessor.TenantIdOrDefault is { } tenantId
+            ? inner.GetLastPositionForTenant(tenantId)
+            : inner.GetLastPositionAsync(cancellationToken);
 
     public Task<IReadOnlyList<long>> GetPositionsAsync(
         long afterPosition, int windowSize, CancellationToken cancellationToken = default)
