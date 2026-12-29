@@ -13,6 +13,7 @@
           <Include>
             [Alberto]*,
             [Alberto.Commands]*,
+            [Alberto.Bitemporal]*,
             [Alberto.InMemory]*,
             [Alberto.Postgres]*,
             [Alberto.EntityFramework]*,

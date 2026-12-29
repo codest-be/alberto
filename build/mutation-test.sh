@@ -25,6 +25,7 @@ cd "$(dirname "$0")/.."
 # Ordered cheapest first. Alberto is roughly ten times the size of any other package, so
 # running it last means a full sweep reports five scores early rather than nothing for an hour.
 PACKAGES=(
+  Alberto.Bitemporal.csproj
   Alberto.Telemetry.csproj
   Alberto.InMemory.csproj
   Alberto.Messaging.csproj

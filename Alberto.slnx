@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Alberto/Alberto.csproj" />
     <Project Path="src/Alberto.Commands/Alberto.Commands.csproj" />
+    <Project Path="src/Alberto.Bitemporal/Alberto.Bitemporal.csproj" />
     <Project Path="src/Alberto.Commands.Analyzers/Alberto.Commands.Analyzers.csproj" />
     <Project Path="src/Alberto.SourceGeneration/Alberto.SourceGeneration.csproj" />
     <Project Path="src/Alberto.InMemory/Alberto.InMemory.csproj" />

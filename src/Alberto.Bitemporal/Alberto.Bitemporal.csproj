@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFrameworks>$(AlbertoLibraryTargetFrameworks)</TargetFrameworks>
+
+        <!-- Package Metadata -->
+        <PackageId>Alberto.Bitemporal</PackageId>
+        <Title>Alberto DCB Bi-temporal Reads</Title>
+        <Description>Opt-in bi-temporal reads for Alberto DCB: events carry the time they take effect, and a boundary folds into a timeline that answers "what was true at T, as known at K".</Description>
+        <IsPackable>true</IsPackable>
+        <RootNamespace>Alberto.Bitemporal</RootNamespace>
+
+        <IsAotCompatible>true</IsAotCompatible>
+        <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Alberto.Tests"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Alberto\Alberto.csproj"/>
+        <ProjectReference Include="..\Alberto.Commands\Alberto.Commands.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    </ItemGroup>
+</Project>

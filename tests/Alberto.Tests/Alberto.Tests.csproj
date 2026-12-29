@@ -21,6 +21,7 @@
     <ItemGroup>
         <ProjectReference Include="../../src/Alberto/Alberto.csproj" />
         <ProjectReference Include="../../src/Alberto.Commands/Alberto.Commands.csproj" />
+        <ProjectReference Include="../../src/Alberto.Bitemporal/Alberto.Bitemporal.csproj" />
         <!-- Referenced as a plain assembly, not as OutputItemType="Analyzer": the tests instantiate
              DiscardedPipelineAnalyzer and run it against compilations they build themselves, which
              is what lets them assert on the exact diagnostics for a given snippet. Letting Roslyn
