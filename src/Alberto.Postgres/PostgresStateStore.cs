@@ -232,75 +232,62 @@ public sealed class PostgresStateStore<TState> : IStateStore<TState>, IPartition
         IReadOnlyCollection<string> deletes,
         CancellationToken cancellationToken)
     {
-        // The adapter owns the transaction so the upserts + deletes land atomically.
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-
         // Resolved once for the whole batch. Resolving per statement would let a promotion
         // landing mid-batch split the upserts and deletes across two versions.
         var version = _rebuildVersion.Current;
 
-        try
+        // One statement for every upsert and one for every delete, whatever the batch size.
+        // The upsert runs first, so a document in both sets ends deleted, as it did when each
+        // was its own statement. Upsert keys come from a dictionary and are already distinct,
+        // which ON CONFLICT DO UPDATE requires: it refuses to touch one row twice.
+        // now() is the transaction's start time, so every row in a batch shares one
+        // updated_at exactly as before.
+        var tenantColumn = _multiTenant ? "tenant_id, " : "";
+        var tenantValue = _multiTenant ? "@tenant_id, " : "";
+        var tenantFilter = _multiTenant ? "tenant_id = @tenant_id AND " : "";
+
+        var upsertSql = $"""
+            INSERT INTO {_schema.Table("alberto_projection_states")}
+                ({tenantColumn}projection_type, document_id, rebuild_version, state, updated_at)
+            SELECT {tenantValue}@projection_type, u.document_id, @rebuild_version, u.state::jsonb, now()
+            FROM unnest(@document_ids, @states) AS u(document_id, state)
+            ON CONFLICT ({tenantColumn}projection_type, document_id, rebuild_version) DO UPDATE
+            SET state = EXCLUDED.state, updated_at = now()
+            """;
+
+        var deleteSql = $"""
+            DELETE FROM {_schema.Table("alberto_projection_states")}
+            WHERE {tenantFilter}projection_type = @projection_type
+              AND rebuild_version = @rebuild_version
+              AND document_id = ANY(@document_ids)
+            """;
+
+        // No explicit transaction: a batch ends in one Sync, which Postgres runs as one implicit
+        // transaction, so the two statements still land together or not at all, in one round trip
+        // rather than three. Relies on Npgsql's default of no error barriers between batch commands.
+        await using var batch = new NpgsqlBatch(connection);
+
+        if (upserts.Count > 0)
         {
-            // One statement for every upsert and one for every delete, whatever the batch size.
-            // The upsert runs first, so a document in both sets ends deleted, as it did when each
-            // was its own statement. Upsert keys come from a dictionary and are already distinct,
-            // which ON CONFLICT DO UPDATE requires: it refuses to touch one row twice.
-            // now() is the transaction's start time, so every row in a batch shares one
-            // updated_at exactly as before.
-            var tenantColumn = _multiTenant ? "tenant_id, " : "";
-            var tenantValue = _multiTenant ? "@tenant_id, " : "";
-            var tenantFilter = _multiTenant ? "tenant_id = @tenant_id AND " : "";
-
-            var upsertSql = $"""
-                INSERT INTO {_schema.Table("alberto_projection_states")}
-                    ({tenantColumn}projection_type, document_id, rebuild_version, state, updated_at)
-                SELECT {tenantValue}@projection_type, u.document_id, @rebuild_version, u.state::jsonb, now()
-                FROM unnest(@document_ids, @states) AS u(document_id, state)
-                ON CONFLICT ({tenantColumn}projection_type, document_id, rebuild_version) DO UPDATE
-                SET state = EXCLUDED.state, updated_at = now()
-                """;
-
-            var deleteSql = $"""
-                DELETE FROM {_schema.Table("alberto_projection_states")}
-                WHERE {tenantFilter}projection_type = @projection_type
-                  AND rebuild_version = @rebuild_version
-                  AND document_id = ANY(@document_ids)
-                """;
-
-            await using var batch = new NpgsqlBatch(connection)
+            var ids = new string[upserts.Count];
+            var states = new string[upserts.Count];
+            var i = 0;
+            foreach (var (docId, state) in upserts)
             {
-                Transaction = transaction
-            };
-
-            if (upserts.Count > 0)
-            {
-                var ids = new string[upserts.Count];
-                var states = new string[upserts.Count];
-                var i = 0;
-                foreach (var (docId, state) in upserts)
-                {
-                    ids[i] = docId;
-                    states[i] = JsonSerializer.Serialize(state, _jsonTypeInfo.Value);
-                    i++;
-                }
-
-                var upsertCmd = Scoped(new NpgsqlBatchCommand(upsertSql), version, ids);
-                upsertCmd.Parameters.Add(new NpgsqlParameter<string[]>("states", states));
-                batch.BatchCommands.Add(upsertCmd);
+                ids[i] = docId;
+                states[i] = JsonSerializer.Serialize(state, _jsonTypeInfo.Value);
+                i++;
             }
 
-            if (deletes.Count > 0)
-                batch.BatchCommands.Add(Scoped(new NpgsqlBatchCommand(deleteSql), version, deletes.ToArray()));
-
-            await batch.ExecuteNonQueryAsync(cancellationToken);
-
-            await transaction.CommitAsync(cancellationToken);
+            var upsertCmd = Scoped(new NpgsqlBatchCommand(upsertSql), version, ids);
+            upsertCmd.Parameters.Add(new NpgsqlParameter<string[]>("states", states));
+            batch.BatchCommands.Add(upsertCmd);
         }
-        catch
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            throw;
-        }
+
+        if (deletes.Count > 0)
+            batch.BatchCommands.Add(Scoped(new NpgsqlBatchCommand(deleteSql), version, deletes.ToArray()));
+
+        await batch.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private NpgsqlBatchCommand Scoped(NpgsqlBatchCommand cmd, int version, string[] documentIds)
