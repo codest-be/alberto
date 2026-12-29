@@ -1,1 +1,2 @@
 #nullable enable
+static Alberto.EntityFramework.EfConsumerBuilderExtensions.AddEfProjection<TEntity, TDbContext, THandler>(this Alberto.AlbertoModuleBuilder! builder, Alberto.Projections.ProjectionDeclaration<TEntity!>! declaration, System.Action<Alberto.ReactorBuilder<THandler!>!>! afterCommit, Alberto.EntityFramework.EfDocumentIdUniqueness documentIds = Alberto.EntityFramework.EfDocumentIdUniqueness.NotDeclared) -> Alberto.AlbertoModuleBuilder!

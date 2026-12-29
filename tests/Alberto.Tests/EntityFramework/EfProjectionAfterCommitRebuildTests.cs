@@ -68,12 +68,28 @@ public sealed class EfProjectionAfterCommitRebuildTests(EfProjectionTestFixture 
         Assert.Empty(seen);
     }
 
+    [Fact]
+    public async Task Redelivery_after_a_failed_callback_runs_it_again()
+    {
+        var entityId = Guid.NewGuid().ToString();
+        var (provider, seen) = BuildProvider(failFirst: true);
+        var live = provider.GetRequiredKeyedService<IEventProcessor>(ModuleKey);
+        var evt = EfTestEnvelopes.ForCounterIncremented(entityId, amount: 3, position: 1);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(live, evt));
+        await ProcessAsync(live, evt);
+
+        // the first attempt already committed the row, so the retry writes nothing; it must still notify
+        Assert.Single(seen);
+        Assert.Equal(3, (await fixture.ReadEntityAsync(entityId))!.Counter);
+    }
+
     /// <summary>
     /// Registers the module through the real <c>AddEfProjection</c> afterCommit overload — the
     /// point is to exercise the registration both processors are built by, not a hand-rolled
     /// processor — and returns the provider plus the list the callback appends to.
     /// </summary>
-    private (ServiceProvider Provider, List<IReadOnlyList<IEventEnvelope>> Seen) BuildProvider()
+    private (ServiceProvider Provider, List<IReadOnlyList<IEventEnvelope>> Seen) BuildProvider(bool failFirst = false)
     {
         var seen = new List<IReadOnlyList<IEventEnvelope>>();
 
@@ -86,6 +102,12 @@ public sealed class EfProjectionAfterCommitRebuildTests(EfProjectionTestFixture 
                 EfProjectionTestFixture.BuildDeclaration(ProcessorId),
                 afterCommit: _ => (events, _) =>
                 {
+                    if (failFirst)
+                    {
+                        failFirst = false;
+                        throw new InvalidOperationException("The notifier is down.");
+                    }
+
                     lock (seen) seen.Add(events);
                     return Task.CompletedTask;
                 });
