@@ -141,9 +141,17 @@ public static class EfConsumerBuilderExtensions
     /// receiving only the events the projection actually handled.
     /// </summary>
     /// <remarks>
-    /// The callback fires on <b>live processing only</b>. A projection rebuild replays the whole
+    /// <para>
+    /// The callback is <b>at-least-once</b>. If it throws, or the process stops before the
+    /// checkpoint is saved, the events are delivered again and it runs again, even though the
+    /// projection has nothing left to write. Rewinding the processor's checkpoint runs it again
+    /// too. A callback that keeps failing dead-letters its event like any other handler failure.
+    /// </para>
+    /// <para>
+    /// It fires on <b>live processing only</b>. A projection rebuild replays the whole
     /// log into a shadow version and deliberately does not fire it — see the comment on the
     /// <c>RebuildableProjection</c> registration below.
+    /// </para>
     /// </remarks>
     /// <typeparam name="TEntity">The projection entity type.</typeparam>
     /// <typeparam name="TDbContext">The EF DbContext containing the entity DbSet.</typeparam>
@@ -151,8 +159,8 @@ public static class EfConsumerBuilderExtensions
     /// <param name="declaration">The projection declaration.</param>
     /// <param name="afterCommit">
     /// A factory that resolves dependencies at startup and returns the post-commit callback.
-    /// Invoked after each successful <c>SaveChanges</c> on the live processor, never during a
-    /// rebuild replay.
+    /// Invoked after each successful <c>SaveChanges</c> on the live processor, and again when those
+    /// events are redelivered; never during a rebuild replay.
     /// </param>
     /// <param name="documentIds">
     /// Required on a module that declared <c>.WithTenancy()</c> — see

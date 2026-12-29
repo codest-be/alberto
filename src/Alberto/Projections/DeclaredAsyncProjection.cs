@@ -144,6 +144,7 @@ internal sealed class DeclaredAsyncProjection<TState> : IBatchableProcessor, IPr
         var stateStore = GetStore(tenantId);
 
         bool applied;
+        var redelivered = false;
         if (stateStore is IStateStoreBatchFold<TState> batchFold)
         {
             applied = await batchFold.LoadFoldApplyAsync(
@@ -151,6 +152,7 @@ internal sealed class DeclaredAsyncProjection<TState> : IBatchableProcessor, IPr
                 loaded =>
                 {
                     var folded = batch.Fold(loaded);
+                    redelivered = folded.SkippedRedelivery;
                     return (folded.Upserts, folded.Deletes);
                 },
                 cancellationToken);
@@ -159,12 +161,16 @@ internal sealed class DeclaredAsyncProjection<TState> : IBatchableProcessor, IPr
         {
             var states = await stateStore.LoadManyAsync(documentIds, cancellationToken);
             var changes = batch.Fold(states);
+            redelivered = changes.SkippedRedelivery;
             applied = changes.Upserts.Count > 0 || changes.Deletes.Count > 0;
             if (applied)
                 await stateStore.ApplyChangesAsync(changes.Upserts, changes.Deletes, cancellationToken);
         }
 
-        if (applied && _afterCommit is not null)
+        // A redelivery writes nothing when the first delivery already committed, but that delivery
+        // may have failed or crashed before its callback finished. Running it again is what makes
+        // the callback at-least-once.
+        if ((applied || redelivered) && _afterCommit is not null)
             await _afterCommit(batch.Handled, cancellationToken);
     }
 

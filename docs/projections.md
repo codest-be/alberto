@@ -258,6 +258,10 @@ projection actually handled:
     })
 ```
 
+**It is at-least-once.** If the callback throws, or the process stops before the checkpoint is
+saved, the events are delivered again and it runs again, even though the projection has
+nothing left to write. An operator rewind runs it again too. So make it idempotent.
+
 **It fires on live processing only, never during a rebuild replay.** A rebuild replays the entire
 log into a shadow version that no reader can see yet, so firing the callback there would re-emit
 every notification the system has ever sent, once per rebuild, for state that is not live. A
