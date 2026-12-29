@@ -152,13 +152,26 @@ jobs:
             --password ${{ secrets.GITHUB_TOKEN }} \
             --store-password-in-clear-text
 
+      # GitHub's registry sometimes stops reading mid-upload and never resumes on that connection. One
+      # process per package gives each try a new connection; the timeout covers one package (under 1 MB).
+      # A release carries on regardless: GitHub Packages must not keep it from nuget.org.
       - name: Push libraries to GitHub Packages
-        run: dotnet nuget push "artifacts/Alberto*.nupkg" --source github --skip-duplicate --timeout 600
+        continue-on-error: ${{ steps.version.outputs.release == 'true' }}
+        run: |
+          FAILED=0
+          for pkg in artifacts/Alberto*.nupkg; do
+            for attempt in 1 2 3; do
+              dotnet nuget push "$pkg" --source github --skip-duplicate --timeout 60 && continue 2
+            done
+            echo "::error::Could not push $pkg to GitHub Packages"
+            FAILED=1
+          done
+          exit $FAILED
 
       # Best-effort: a failed .snupkg push must not fail a run whose packages already landed.
       - name: Push symbols to GitHub Packages
         if: always()
-        run: dotnet nuget push "artifacts/*.snupkg" --source github --skip-duplicate --timeout 600 || true
+        run: dotnet nuget push "artifacts/*.snupkg" --source github --skip-duplicate --timeout 60 || true
 
       # always(): a failed push must still remove the stored token.
       - name: Remove GitHub Packages source
