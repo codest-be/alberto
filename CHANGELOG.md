@@ -19,14 +19,30 @@ The road to 1.0 is collected in [docs/migrating-to-1.0.md](docs/migrating-to-1.0
 
 ## [0.22.0] - 2026-12-29
 
+Projections catch up faster, concurrent appends share commits, and a slow handler no longer makes a
+module read as unhealthy. No code changes needed to upgrade. A minor because it adds API and changes
+behaviour, all of it under Changed. One Postgres migration (`017`), which replaces functions only and
+runs on startup as usual.
+
 ### Added
 
-- Projection catch-up, concurrent appends and all-tags conflict checks are slower than they need to be (#344)
+- `ControlLoopOptions.StaleAfter`, or `ControlLoop:StaleAfter` in configuration, sets how long a processor may go without finishing a batch before the `alberto-processors-{moduleKey}` health check calls it stuck. Experimental (`ALB9002`), like the health check itself. Zero or less is refused at startup with `ALB0004` (#339)
+
+### Changed
+
+- Projections on a multi-tenant module catch up faster when tenants alternate in the log. Each tenant's events in a batch are now applied together, in log order, and `PostgresStateStore` writes a batch in one round trip instead of three. With 20 mixed tenants: 1,835 to 42 µs per event in batches of 1,000, and 1,837 to 327 µs in batches of 100. A single tenant sees no clear difference (#344)
+  - If one tenant keeps failing in such a batch, more events of the other tenants are delivered again than before.
+- Concurrent appends that wait for the same lock can share one transaction. 32 writers without a boundary went from 513 to 133 µs per append on disk. One writer, or many writers on one shared boundary, see no clear difference (#344)
+  - A lost connection or a timeout during a shared commit now fails every append in it, not one.
+  - Cancelling an append that was already sent with others no longer cancels it. It reports what really happened.
+- Conflict checks on all tags, and on types with tags, read far fewer rows while they hold the append lock. On 200,000 events, one rare and one busy tag went from 37.5 to 0.16 ms (#344)
+  - One case is slower: tags that are all busy, never occur on the same event, and an expected position thousands of events old. It went from 40 to 82 ms, and from 45 to 120 ms on a multi-tenant store.
+- Loading a boundary allocates about a third less memory per event, and holds its connection while the events are folded (#344)
+- The processor health check waits 5 minutes, or five polling intervals if that is longer, before it calls a processor stuck. It was 5 seconds, which a slow handler passed while working normally. A processor that stopped on an error is still reported at once. To hear sooner of a handler that never returns, set `StaleAfter` lower (#342)
 
 ### Fixed
 
-- The processor health check's default limit is too short for slow handlers (#342)
-- The processor health check calls a busy processor stuck, and its limit cannot be set (#339)
+- An all-tags boundary that lists the same tag twice now reports conflicts. It never did (#344)
 
 ---
 
