@@ -109,20 +109,22 @@ internal sealed class PostgresEventStoreBackend(
         CancellationToken cancellationToken = default)
         => AppendCoreAsync(events, dcbQuery, expectedPosition, inTransaction, cancellationToken);
 
-    private Task<IReadOnlyCollection<IEventEnvelope>> AppendCoreAsync(
+    private async Task<IReadOnlyCollection<IEventEnvelope>> AppendCoreAsync(
         IEnumerable<IEventToPersist> events,
         DcbQuery? dcbQuery,
         long? expectedPosition,
         Func<IReadOnlyList<IEventEnvelope>, AppendTransaction, CancellationToken, Task>? inTransaction,
         CancellationToken cancellationToken)
     {
-        var request = new AppendRequest(TenantId: null, events.ToList(), dcbQuery, expectedPosition);
-        if (request.Events.Count == 0)
-            return Task.FromResult<IReadOnlyCollection<IEventEnvelope>>([]);
+        var eventsList = events.ToList();
+        if (eventsList.Count == 0)
+            return [];
+
+        var request = new AppendRequest(TenantId: null, eventsList, dcbQuery, expectedPosition);
 
         return inTransaction is null
-            ? _appends.AppendAsync(_appendLockKey, request, cancellationToken)
-            : _appends.AppendAloneAsync(_appendLockKey, request, inTransaction, cancellationToken);
+            ? await _appends.AppendAsync(_appendLockKey, request, cancellationToken)
+            : await _appends.AppendAloneAsync(_appendLockKey, request, inTransaction, cancellationToken);
     }
 
     public async Task<long> GetLastPositionAsync(CancellationToken cancellationToken = default)

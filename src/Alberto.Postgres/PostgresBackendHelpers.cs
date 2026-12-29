@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
@@ -923,10 +924,12 @@ internal static class PostgresBackendHelpers
     /// occurred when <c>JsonDocument.Parse(…).RootElement</c> was embedded in an
     /// anonymous-object graph and passed to <see cref="System.Text.Json.JsonSerializer"/>.
     /// </remarks>
-    internal static byte[] BuildEventsJson(List<IEventToPersist> events)
+    internal static ReadOnlyMemory<byte> BuildEventsJson(List<IEventToPersist> events)
     {
-        using var stream = new MemoryStream();
-        using var writer = new Utf8JsonWriter(stream);
+        // Sized for the payloads plus the envelope around each, so a batch does not grow its
+        // buffer by copying it over and over. An underestimate costs a copy, nothing else.
+        var buffer = new ArrayBufferWriter<byte>(events.Sum(e => e.EventData.Length + 256));
+        using var writer = new Utf8JsonWriter(buffer);
 
         writer.WriteStartArray();
         foreach (var e in events)
@@ -957,6 +960,6 @@ internal static class PostgresBackendHelpers
         writer.Flush();
         // UTF-8 bytes straight to the jsonb parameter: decoding to a string here only has
         // Npgsql encode it back.
-        return stream.ToArray();
+        return buffer.WrittenMemory;
     }
 }

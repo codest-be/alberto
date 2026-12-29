@@ -191,6 +191,18 @@ public sealed class AppendGroupsTests(SingleTenantPostgresFixture fixture)
     }
 
     [Fact]
+    public async Task A_payload_that_is_not_json_fails_its_own_append_only()
+    {
+        var tag = Fresh();
+        var broken = new EventToPersist { EventType = new EventType("grouped"), Tags = [tag], EventData = "{" };
+
+        var results = await RunGrouped(() => [Append(Event(tag)), Append(broken), Append(Event(tag))]);
+
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => results[1]);
+        Assert.Equal(2, (await _backend.ReadAsync(DcbQuery.ByTags(tag), 0, 10, Ct)).Count);
+    }
+
+    [Fact]
     public async Task An_append_cancelled_while_waiting_is_never_sent()
     {
         var tag = Fresh();

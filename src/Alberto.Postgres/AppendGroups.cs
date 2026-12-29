@@ -12,7 +12,7 @@ internal sealed record AppendRequest(
     /// The events as the append functions take them. Built with the request, so a payload that is
     /// not JSON throws at its own caller and never inside a group.
     /// </summary>
-    public byte[] EventsJson { get; } = PostgresBackendHelpers.BuildEventsJson(Events);
+    public ReadOnlyMemory<byte> EventsJson { get; } = PostgresBackendHelpers.BuildEventsJson(Events);
 }
 
 /// <summary>
