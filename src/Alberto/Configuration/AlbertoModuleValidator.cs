@@ -223,6 +223,16 @@ public sealed class AlbertoModuleValidator : IValidateOptions<AlbertoModuleDefin
                 $"Set a positive timeout via .WithControlLoop(o => o with {{ DrainTimeout = ... }}) or '{path}:ControlLoop:DrainTimeout'."));
         }
 
+#pragma warning disable ALB9002 // Validates the experimental health check's option.
+        if (loop.StaleAfter <= TimeSpan.Zero)
+        {
+            failures.Add(new AlbertoValidationFailure(
+                "ALB0004",
+                $"ControlLoop.StaleAfter is {loop.StaleAfter}, which is not a positive duration.",
+                $"Set a positive duration via .WithControlLoop(o => o with {{ StaleAfter = ... }}) or '{path}:ControlLoop:StaleAfter', or leave it unset for the default."));
+        }
+#pragma warning restore ALB9002
+
         if (loop.Retry.MaxRetries < 0)
         {
             failures.Add(new AlbertoValidationFailure(
