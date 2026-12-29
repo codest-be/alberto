@@ -83,21 +83,24 @@ public sealed class AlbertoStore(
     {
         ArgumentNullException.ThrowIfNull(evolver);
 
-        var envelopes = new List<IEventEnvelope>();
-        var lastPosition = 0L;
-        await foreach (var envelope in eventStore.StreamAsync(query, cancellationToken: cancellationToken))
-        {
-            envelopes.Add(envelope);
-            if (envelope.GlobalPosition > lastPosition)
-                lastPosition = envelope.GlobalPosition;
-        }
-
-        CommandTelemetry.EventsRead(envelopes.Count);
-
         // Route through EventSerializer (which applies the upcaster chain) rather than
         // letting Evolver fall back to raw JsonSerializer — that path silently bypasses
         // upcasting and causes decisions to see stale v1 event shapes.
-        return (evolver.Reconstitute(envelopes, default, serializer.Deserialize), lastPosition);
+        Func<IEventEnvelope, object> deserialize = serializer.Deserialize;
+        var state = new TState();
+        var lastPosition = 0L;
+        var count = 0;
+        await foreach (var envelope in eventStore.StreamAsync(query, cancellationToken: cancellationToken))
+        {
+            // Folded as they arrive: a boundary is never held in memory whole.
+            state = evolver.Evolve(state, envelope, deserialize);
+            if (envelope.GlobalPosition > lastPosition)
+                lastPosition = envelope.GlobalPosition;
+            count++;
+        }
+
+        CommandTelemetry.EventsRead(count);
+        return (state, lastPosition);
     }
 
     internal async Task<(TState State, long LastPosition)> FoldWithPosition<TState>(

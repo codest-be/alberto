@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -799,11 +800,20 @@ internal static class PostgresBackendHelpers
         // TIMESTAMPTZ maps natively to DateTimeOffset in Npgsql — no SpecifyKind fix-up needed.
         var createdAt = reader.GetFieldValue<DateTimeOffset>(ord.CreatedAt);
 
-        var metadata = JsonSerializer.Deserialize(eventMetadata, AlbertoPostgresJsonContext.Default.DictionaryStringString) ?? [];
+        // Nearly every event carries no metadata, which jsonb always renders as "{}".
+        IReadOnlyDictionary<string, string> metadata = eventMetadata == "{}"
+            ? ReadOnlyDictionary<string, string>.Empty
+            : JsonSerializer.Deserialize(eventMetadata, AlbertoPostgresJsonContext.Default.DictionaryStringString) ?? [];
 
         // Parse the schema version from the reserved _version:N tag via the shared helper.
         // Events written before versioning was introduced carry no such tag and default to v1.
         var schemaVersion = EventVersionTag.ParseFromRawTags(eventTags);
+
+        // EventTag.FromStorage skips the validation regex — tags stored in the
+        // DB are already valid by construction (validated at write time).
+        var tags = new EventTag[eventTags.Length];
+        for (var i = 0; i < tags.Length; i++)
+            tags[i] = EventTag.FromStorage(eventTags[i]);
 
         return new EventEnvelope
         {
@@ -811,9 +821,7 @@ internal static class PostgresBackendHelpers
             TenantId = effectiveTenantId,
             GlobalPosition = globalPosition,
             EventType = new EventType(eventType, schemaVersion),
-            // EventTag.FromStorage skips the validation regex — tags stored in the
-            // DB are already valid by construction (validated at write time).
-            Tags = eventTags.Select(EventTag.FromStorage).ToArray(),
+            Tags = tags,
             EventData = eventData,
             Metadata = metadata,
             CreatedAt = createdAt
