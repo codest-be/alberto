@@ -5,7 +5,8 @@ namespace Alberto;
 
 /// <summary>
 /// Collects the event types one multi-type reactor handles. Passed to the callback of
-/// <see cref="AlbertoModuleBuilderExtensions.React{THandler}"/>.
+/// <see cref="AlbertoModuleBuilderExtensions.React{THandler}"/>, and to the typed <c>afterCommit</c> of
+/// an EF projection.
 /// </summary>
 /// <typeparam name="THandler">The handler class, resolved from a fresh scope per event.</typeparam>
 public sealed class ReactorBuilder<THandler>

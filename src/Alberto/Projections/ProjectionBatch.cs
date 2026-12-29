@@ -86,6 +86,12 @@ internal sealed class ProjectionChanges<TState> where TState : new()
     internal HashSet<string> Deletes { get; } = new();
 
     /// <summary>
+    /// Whether the idempotency guard skipped an event: its document already holds it, so an
+    /// earlier delivery committed it and this one is a redelivery.
+    /// </summary>
+    internal bool SkippedRedelivery { get; private set; }
+
+    /// <summary>
     /// Folds one parsed event onto its document. The current state is the pending upsert, else a
     /// fresh one if the document was deleted earlier in this run, else the loaded one, else a
     /// fresh one. Returns <see langword="null"/> when the document has already seen this
@@ -106,7 +112,10 @@ internal sealed class ProjectionChanges<TState> where TState : new()
             state = _loaded.GetValueOrDefault(documentId) ?? _declaration.InitialState();
 
         if (state is IProjectionEntity entity && entity.LastProcessedPosition >= context.Position)
+        {
+            SkippedRedelivery = true;
             return null;
+        }
 
         var result = handler.Apply(state, parsed, context);
 
