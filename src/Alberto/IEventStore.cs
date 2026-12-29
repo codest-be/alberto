@@ -88,7 +88,12 @@ public interface IEventStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets the last global position across all events.
+    /// Gets the last global position across all events. In multi-tenant mode, automatically scoped
+    /// to the current tenant; without one, across all tenants.
     /// </summary>
+    /// <remarks>
+    /// To use it as the expected position of an append, call it before reading the boundary: an
+    /// event committed between the read and a later call would not be seen as a conflict.
+    /// </remarks>
     Task<long> GetLastPositionAsync(CancellationToken cancellationToken = default);
 }
