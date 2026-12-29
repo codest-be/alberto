@@ -15,6 +15,7 @@ public static class Categories
     public const string Append = "append";
     public const string Query = "query";
     public const string Evolve = "evolve";
+    public const string Processing = "processing";
 
     /// <summary>
     /// The smallest possible subset, run on every PR with --job dry. It proves the suite
