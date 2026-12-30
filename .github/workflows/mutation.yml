@@ -3,7 +3,7 @@ name: Mutation testing
 on:
   workflow_dispatch:
 
-# Manual only: the sweep takes hours on the single public-ci runner.
+# Manual only: the sweep takes hours.
 
 permissions:
   contents: read
@@ -20,11 +20,18 @@ jobs:
   # The whole-repo number. The floor trails the achieved score; raise it as the score climbs.
   full:
     name: All core packages
-    runs-on: [self-hosted, public-ci]
-    # ~5h measured on Stryker 4.x; lower after a full 5.0.0 sweep (#133, #167).
+    runs-on: ubuntu-latest
+    # 360 is the hard limit for a GitHub-hosted job. ~5h measured on Stryker 4.x, on other hardware
+    # (#133, #167).
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # net10.0 for the net10.0 test runs, plus the SDK global.json pins.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - name: Restore tools
         run: dotnet tool restore

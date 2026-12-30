@@ -21,8 +21,8 @@ concurrency:
 
 jobs:
   release:
-    # release-ci: runs no contributor code; the trigger is a tag push. Scratch files use $RUNNER_TEMP (persistent runner).
-    runs-on: [self-hosted, release-ci]
+    # Runs no contributor code; the trigger is a tag push.
+    runs-on: ubuntu-latest
     # Reads the changelog and calls gh; seconds, not minutes.
     timeout-minutes: 15
     permissions:
