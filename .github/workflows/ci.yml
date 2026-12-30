@@ -14,24 +14,26 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
-# One runner serves the group: supersede a PR's own in-flight run. Pushes to main and
-# release/** are exempt so every commit on a maintained line gets a verdict.
+# Supersede a PR's own in-flight run. Pushes to main and release/** are exempt so every commit on
+# a maintained line gets a verdict.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-test:
-    # Self-hosted runner group serving this repository alone (rootless Docker, no docker-group
-    # user), because CI on a public repo executes contributor code.
-    runs-on: [self-hosted, public-ci]
-    # A stop, not a budget: a wedged job blocks the only runner.
-    timeout-minutes: 30
+    # GitHub-hosted: CI on a public repo executes contributor code, so it gets a throwaway machine.
+    runs-on: ubuntu-latest
+    # A stop for a wedged job, not a budget.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # No actions/setup-dotnet: the host's root-owned SDK is used as-is; asking setup-dotnet
-      # for it fails the job. global.json pins the feature band.
+      # net10.0 for the net10.0 test runs, plus the SDK global.json pins.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       # Whole solution, so a break in any project (benchmarks, apps, tools) fails the PR.
       - name: Build
@@ -44,9 +46,7 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
-      # Unit plus Testcontainers integration tests, against the runner's rootless Docker. A
-      # "bind: address already in use" during container start is the rootless port allocator
-      # race, not a test failure: docs/development/rootless-docker-ports.md.
+      # Unit plus Testcontainers integration tests, against the runner's Docker.
       - name: Test with coverage
         run: build/coverage.sh --no-build
 
@@ -133,13 +133,13 @@ jobs:
   # IlcTreatWarningsAsErrors (any trim/AOT warning fails), then runs the native binary against a
   # real PostgreSQL. A job of its own so "AOT broke" shows on the PR front page.
   aot-smoke:
-    runs-on: [self-hosted, public-ci]
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # ILC needs clang/zlib, which the host lacks, so publish and run in the AOT SDK image (the
-      # binary then never needs the host's glibc).
+      # ILC needs clang/zlib, so publish and run in the AOT SDK image, which has them (the binary
+      # then never needs the host's glibc).
       - name: Publish (Native AOT)
         run: |
           docker run --rm -v "$PWD":/src -w /src \
@@ -148,9 +148,8 @@ jobs:
             dotnet publish tests/Alberto.AotSmoke/Alberto.AotSmoke.csproj \
               -c Release -r linux-x64 -o artifacts/aot-smoke
 
-      # Plain docker run, not `services:` (rootless daemon). The port is daemon-chosen and read back
-      # with `docker port`, so jobs cannot collide. Readiness is probed over TCP because the image's
-      # first-boot init server listens on the socket only.
+      # The port is daemon-chosen and read back with `docker port`. Readiness is probed over TCP
+      # because the image's first-boot init server listens on the socket only.
       - name: Start PostgreSQL
         id: pg
         run: |

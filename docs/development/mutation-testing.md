@@ -124,8 +124,8 @@ is real.
 on every push to `main` and `release/**`, which on a single `public-ci` runner meant a five-hour
 job standing between everyone else's pull request and the machine — the 0.2.0 release pull
 request waited about two hours for its checks that way. Moving it to a nightly cron didn't fix
-that: `public-ci` is a runner registration, not dedicated hardware, and the box it shares also
-runs other projects' CI and long-lived non-CI workloads. Across 24 consecutive scheduled runs
+that: `public-ci` was a runner registration, not dedicated hardware, and the box it shared also
+ran other projects' CI and long-lived non-CI workloads. Across 24 consecutive scheduled runs
 (2026-08-26 to 2026-09-17), none completed successfully — every one either failed fast at setup
 or rode the 360-minute timeout to a cancellation. Dispatch this workflow by hand when a
 particular commit needs the whole number.

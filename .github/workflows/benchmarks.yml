@@ -18,22 +18,26 @@ env:
   ALBERTO_BENCH_PROFILE_LABEL: ci
 
 jobs:
-  # Self-hosted so runs share hardware, but other runner services share the host: re-run a surprising
-  # delta before believing it. The single public-ci runner is occupied for the whole run (PR CI queues).
+  # GitHub-hosted machines differ between runs, and the profile hash sees cores and memory but not
+  # the CPU model: re-run a surprising delta before believing it.
   benchmark:
-    runs-on: [self-hosted, public-ci]
-    # Measures only; the write token lives in publish-history so none sits on the PR-building box.
+    runs-on: ubuntu-latest
+    # Measures only; the write token lives in publish-history so the measuring job never holds it.
     permissions:
       contents: read
     # Seeding 1M events plus ~80 cases.
-    timeout-minutes: 120
+    timeout-minutes: 180
     outputs:
       profile: ${{ steps.profile.outputs.id }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # No actions/setup-dotnet: see ci.yml.
+      # net10.0 for the net10.0 test runs, plus the SDK global.json pins.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - name: Run benchmarks
         env:
@@ -114,13 +118,13 @@ jobs:
           fi
           exit 1
 
-  # Separate job on release-ci (no contributor code) so the repository-write token never shares a box
-  # with PR builds. The hand-off is an artifact because the two runners cannot read each other's home.
+  # Separate job so the repository-write token is never present while benchmarks run. The hand-off is
+  # an artifact because each job gets its own machine.
   publish-history:
     needs: benchmark
     # always(): a regression is a result worth recording. The profile guard skips runs that died before candidate.json.
     if: always() && github.event_name == 'schedule' && needs.benchmark.outputs.profile != ''
-    runs-on: [self-hosted, release-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write

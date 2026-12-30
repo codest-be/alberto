@@ -29,9 +29,9 @@ concurrency:
 
 jobs:
   prepare:
-    # release-ci: runs no contributor code; only workflow_dispatch from a protected branch gets in.
-    # Files cross steps via $RUNNER_TEMP, not /tmp, which is shared on this persistent runner.
-    runs-on: [self-hosted, release-ci]
+    # Runs no contributor code; only workflow_dispatch from a protected branch gets in.
+    # Files cross steps via $RUNNER_TEMP.
+    runs-on: ubuntu-latest
     # Scripts and gh calls; no build.
     timeout-minutes: 30
     permissions:

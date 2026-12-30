@@ -28,9 +28,8 @@ jobs:
     # and the tag run builds and tests the same commit: skip its beta. Prefix match only (expressions
     # have no regex), so any other merge titled "Release ..." loses its beta too; the next push has one.
     if: ${{ !(github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'Release ')) }}
-    # release-ci, not public-ci: this job holds publishing credentials and must never share a machine
-    # account with the runner that builds contributor code. Nothing here checks out a pull request.
-    runs-on: [self-hosted, release-ci]
+    # This job holds publishing credentials: nothing here may check out a pull request.
+    runs-on: ubuntu-latest
     # A stop for a wedged job, not a budget (~6 min in practice).
     timeout-minutes: 60
     permissions:
@@ -41,7 +40,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # No actions/setup-dotnet (as in ci.yml): the host SDK is root-owned; there is no global.json.
+      # net10.0 for the net10.0 test runs, plus the SDK global.json pins.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       # A tag must equal VersionPrefix (the single source of truth); anything else is a prerelease.
       - name: Determine version
@@ -86,7 +89,7 @@ jobs:
             dotnet build "src/$proj/$proj.csproj" -c Release
           done
 
-      # Includes Testcontainers tests: this runner needs its own rootless Docker daemon.
+      # Includes Testcontainers tests, against the runner's Docker.
       - name: Test
         run: dotnet test tests/Alberto.Tests/Alberto.Tests.csproj -c Release
 
@@ -112,7 +115,6 @@ jobs:
       # costs two edits on purpose. Whole-ID diff, not prefix match.
       - name: Verify packed set
         run: |
-          # RUNNER_TEMP: the runner is persistent; a fixed /tmp path could leak between runs.
           TMP="${RUNNER_TEMP:-/tmp}"
           cat > "$TMP/expected-packages.txt" <<'IDS'
           Alberto
@@ -141,8 +143,8 @@ jobs:
             exit 1
           fi
 
-      # Persistent runner: the user-level NuGet.config outlives the job, so remove any stale `github`
-      # source first (add fails on an existing name); the token is stored in clear text and removed below.
+      # Remove any existing `github` source first (add fails on an existing name). The token is stored in
+      # clear text and removed below.
       - name: Add GitHub Packages source
         run: |
           dotnet nuget remove source github >/dev/null 2>&1 || true
