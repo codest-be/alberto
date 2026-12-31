@@ -32,6 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     # A stop for a wedged job, not a budget (~6 min in practice).
     timeout-minutes: 60
+    # The nuget.org policy names this environment, and only main, release/* and v* tags may use it, so
+    # an edited copy of this workflow on another branch cannot publish. See docs/releasing.md.
+    environment: release
     permissions:
       packages: write
       contents: read
@@ -181,7 +184,8 @@ jobs:
         if: always()
         run: dotnet nuget remove source github >/dev/null 2>&1 || true
 
-      # Trusted publishing: the policy on nuget.org is bound to this workflow's filename, so renaming it breaks publishing.
+      # Trusted publishing: the policy on nuget.org is bound to this workflow's filename and to the `release`
+      # environment, so renaming either breaks publishing.
       # NUGET_USER is the nuget.org profile name, not an email.
       - name: Log in to nuget.org
         id: nuget-login
