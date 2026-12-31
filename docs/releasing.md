@@ -244,17 +244,40 @@ runs on pull requests from forks require a maintainer to approve them first, so 
 on this repository unprompted. Actions are not SHA-pinned; the allowlist above is what stands in
 for it, and pinning would have to be weighed against the upgrade churn.
 
+**The `release` environment.** `RELEASE_TOKEN` acts as an org admin, whom the rulesets let through,
+and nuget.org trusts `publish-packages.yml`. Without the environment, anyone who can push a branch, a
+GitHub App with write access included, could edit a workflow there to read the token or to publish
+with no tag. The four jobs that need either one run in `release`, which only accepts `main`,
+`release/*` and `v*` tags, and the rulesets already protect all three. There is no required reviewer:
+the tag is the approval.
+
+To set it up from scratch:
+
+```bash
+gh api -X PUT repos/codest-be/alberto/environments/release \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+P=repos/codest-be/alberto/environments/release/deployment-branch-policies
+gh api "$P" -f name=main -f type=branch
+gh api "$P" -f name='release/*' -f type=branch
+gh api "$P" -f name='v*' -f type=tag
+```
+
+Then store `RELEASE_TOKEN` in it (below), and set **Environment** to `release` on the trusted
+publishing policy on nuget.org. `RELEASE_TOKEN` must not also exist as a repository secret: any
+branch can read those.
+
 **Secrets.**
 
 | Secret | Used by | Required? |
 |---|---|---|
 | `NUGET_USER` | `publish-packages.yml` | Yes, to publish. The nuget.org profile name, not an email |
-| `RELEASE_TOKEN` | `release.yml`, `backport.yml`, `cut-release-branch.yml` | Required to cut a release branch; optional otherwise, but see below |
+| `RELEASE_TOKEN` (in the `release` environment) | `release.yml`, `backport.yml`, `cut-release-branch.yml` | Required to cut a release branch; optional otherwise, but see below |
 
 There is no nuget.org API key anywhere. Publishing uses trusted publishing (OIDC): the workflow
 mints a token that nuget.org exchanges for a key valid for one hour. The policy on nuget.org is
-bound to this repository **and to the workflow filename.** Renaming `publish-packages.yml` breaks
-publishing until the policy is edited to match.
+bound to this repository, **to the workflow filename and to the `release` environment.** Renaming
+either breaks publishing until the policy is edited to match.
 
 `RELEASE_TOKEN` exists because a pull request opened with the built-in `GITHUB_TOKEN` does not
 trigger workflow runs. GitHub suppresses them to stop workflows recursing. Without it the
@@ -281,7 +304,7 @@ that stops opening its pull request months from now.
 Store it without the value passing through a shell history or a terminal buffer:
 
 ```bash
-gh secret set RELEASE_TOKEN --repo codest-be/alberto
+gh secret set RELEASE_TOKEN --env release --repo codest-be/alberto
 ```
 
 ## Files

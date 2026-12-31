@@ -38,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     # git and gh only; it finishes in seconds.
     timeout-minutes: 15
+    # Only main, release/* and v* tags may use this environment; it holds RELEASE_TOKEN (docs/releasing.md).
+    environment: release
     permissions:
       contents: write
       pull-requests: write

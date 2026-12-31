@@ -106,10 +106,10 @@ version, and a literal there turns the check into a guaranteed restore failure t
 version is bumped. It now derives `$PREFIX` by `sed`. Before any bump, grep the repo for the old
 version and confirm nothing else pins it.
 
-**Trusted publishing is bound to the workflow *filename*.** The nuget.org policy names this
-repository and `publish-packages.yml`. Renaming or moving that file breaks publishing until the
-policy is edited on nuget.org to match. No long-lived API key exists to fall back on — the OIDC
-token is exchanged for a one-hour key at run time.
+**Trusted publishing is bound to the workflow *filename* and the `release` environment.** The
+nuget.org policy names this repository, `publish-packages.yml` and `release`. Renaming either, or
+moving the file, breaks publishing until the policy is edited on nuget.org to match. No long-lived
+API key exists to fall back on — the OIDC token is exchanged for a one-hour key at run time.
 
 **`git checkout main` fails in a worktree** when another worktree holds it. Stay on the current
 branch and push explicitly with `HEAD:main`.
